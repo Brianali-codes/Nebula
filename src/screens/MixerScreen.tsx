@@ -13,7 +13,6 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ArrowUpRight,
   Check,
   Columns3,
   Crown,
@@ -60,7 +59,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
   }
 }
 
-/** Smart-home style 2-column Bento sound card: tap to toggle, long-press to Solo, or lock overlay for ASMR */
+/** Smart-home style 2-column Bento sound card: tap to toggle, long-press to Solo */
 function BentoSoundTile({
   track,
   volume,
@@ -98,10 +97,10 @@ function BentoSoundTile({
           borderColor: locked
             ? 'rgba(250,204,21,0.18)'
             : isSoloed
-            ? track.accent
-            : active
-            ? `${track.accent}44`
-            : 'rgba(255,255,255,0.06)',
+              ? track.accent
+              : active
+                ? `${track.accent}44`
+                : 'rgba(255,255,255,0.06)',
           opacity: locked ? 0.78 : 1,
         },
       ]}
@@ -119,7 +118,6 @@ function BentoSoundTile({
         />
       )}
 
-      {/* Entire upper tile area is one clean touch target: tap to toggle, long-press to Solo */}
       <Pressable
         onPress={() => {
           if (locked) {
@@ -157,13 +155,13 @@ function BentoSoundTile({
                 backgroundColor: locked
                   ? 'rgba(250,204,21,0.1)'
                   : active
-                  ? `${track.accent}24`
-                  : 'rgba(255,255,255,0.05)',
+                    ? `${track.accent}24`
+                    : 'rgba(255,255,255,0.05)',
                 borderColor: locked
                   ? 'rgba(250,204,21,0.28)'
                   : active
-                  ? `${track.accent}55`
-                  : 'rgba(255,255,255,0.07)',
+                    ? `${track.accent}55`
+                    : 'rgba(255,255,255,0.07)',
               },
             ]}
           >
@@ -177,50 +175,39 @@ function BentoSoundTile({
                 ASMR
               </AppText>
             </View>
-          ) : (
+          ) : isSoloed ? (
             <AppText
               variant="eyebrow"
               weight="extraBold"
-              color={isSoloed ? track.accent : active ? track.accent : '#52525b'}
+              color={track.accent}
               style={styles.statusCaps}
             >
-              {isSoloed ? 'SOLO' : active ? 'ON' : 'OFF'}
+              SOLO
             </AppText>
-          )}
-        </View>
-
-        <View style={styles.bentoMid}>
-          <AppText variant="h3" color={active ? '#f4f4f5' : '#a1a1aa'} numberOfLines={1}>
-            {track.name}
-          </AppText>
-          <View style={styles.bentoReadoutRow}>
-            <AppText
-              variant="eyebrow"
-              color="#52525b"
-              style={styles.bentoSubLabel}
-              numberOfLines={1}
-            >
-              {locked ? 'Supporter' : track.subtitle.split(' ')[0]}
-            </AppText>
+          ) : (
             <View style={styles.bentoPctCluster}>
               {active && isPlaying && <EqualizerBars active color={track.accent} />}
               <AppText
                 variant="numeric"
-                color={active ? '#ffffff' : '#71717a'}
+                color={active ? '#ffffff' : '#52525b'}
                 style={styles.bentoPct}
               >
-                {locked ? 'LOCK' : `${Math.round(volume * 100)}%`}
+                {active ? `${Math.round(volume * 100)}%` : 'OFF'}
               </AppText>
             </View>
-          </View>
+          )}
         </View>
+
+        <AppText variant="h3" color={active ? '#f4f4f5' : '#a1a1aa'} numberOfLines={1}>
+          {track.name}
+        </AppText>
       </Pressable>
 
       {locked ? (
         <Pressable onPress={onLockedPress} style={styles.lockedBar}>
           <Lock size={11} color="#FACC15" />
           <AppText variant="caption" weight="bold" color="#FACC15" style={{ fontSize: 10 }}>
-            Supporter Pack
+            Supporter
           </AppText>
         </Pressable>
       ) : (
@@ -313,7 +300,6 @@ export function MixerScreen() {
   const { width } = useWindowDimensions();
   const {
     isPlaying,
-    masterVol,
     mix,
     activeTracks,
     allPresets,
@@ -461,6 +447,14 @@ export function MixerScreen() {
     setTrackVolume(id, val);
   };
 
+  const heroStatusLabel = soloTrackId
+    ? 'Solo'
+    : activeTracks.length === 0
+      ? 'Silent'
+      : isPlaying
+        ? `${activeTracks.length} Playing`
+        : `${activeTracks.length} Paused`;
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       {/* Lightweight static radial ambient glow */}
@@ -470,8 +464,8 @@ export function MixerScreen() {
           styles.topAura,
           Platform.OS === 'web'
             ? ({
-                backgroundImage: `radial-gradient(circle, ${dominantAccent}26 0%, ${dominantAccent}00 70%)`,
-              } as object)
+              backgroundImage: `radial-gradient(circle, ${dominantAccent}26 0%, ${dominantAccent}00 70%)`,
+            } as object)
             : { backgroundColor: `${dominantAccent}16` },
         ]}
       />
@@ -483,8 +477,13 @@ export function MixerScreen() {
       >
         {/* Top Utility Bar */}
         <View style={styles.topUtilityRow}>
-          <View style={[styles.avatarCircle, { backgroundColor: theme.card }]}>
-            <NebulaLogo size={24} primary={dominantAccent} secondary="#38bdf8" />
+          <View style={styles.brandRow}>
+            <View style={[styles.avatarCircle, { backgroundColor: theme.card }]}>
+              <NebulaLogo size={24} primary={dominantAccent} secondary="#38bdf8" />
+            </View>
+            <AppText variant="h1" color="#ffffff">
+              Nebula.
+            </AppText>
           </View>
 
           <View style={styles.circleActions}>
@@ -544,26 +543,6 @@ export function MixerScreen() {
           </View>
         </View>
 
-        {/* Greeting & Micro Telemetry Line */}
-        <View style={styles.greetingBlock}>
-          <AppText variant="h1" color="#ffffff">
-            {getGreeting()}
-            {prefs.name ? `, ${prefs.name}` : ', Nebula'}
-          </AppText>
-
-          <View style={styles.telemetryRow}>
-            <View
-              style={[
-                styles.telemetryDot,
-                { backgroundColor: isPlaying ? dominantAccent : '#52525b' },
-              ]}
-            />
-            <AppText variant="eyebrow" color="#71717a" style={styles.telemetryText}>
-              {isPlaying ? 'PLAYING' : 'PAUSED'} · {activeTracks.length} LAYERS ON · MASTER{' '}
-              {Math.round(masterVol * 100)}%
-            </AppText>
-          </View>
-        </View>
 
         {/* Expandable Save Scene Input */}
         {showSave && (
@@ -571,7 +550,7 @@ export function MixerScreen() {
             <TextInput
               value={sceneName}
               onChangeText={setSceneName}
-              placeholder="Name this scene (e.g. Late Study)..."
+              placeholder="Name this scene..."
               placeholderTextColor="#71717a"
               style={[styles.input, { backgroundColor: theme.card }]}
               returnKeyType="done"
@@ -648,9 +627,8 @@ export function MixerScreen() {
               style={[
                 styles.heroSheen,
                 {
-                  backgroundImage: `radial-gradient(circle, ${dominantAccent}${
-                    isPlaying ? '33' : '1C'
-                  } 0%, ${dominantAccent}00 70%)`,
+                  backgroundImage: `radial-gradient(circle, ${dominantAccent}${isPlaying ? '33' : '1C'
+                    } 0%, ${dominantAccent}00 70%)`,
                   animationName: 'nebulaOrbDrift',
                   animationDuration: '10.5s',
                   animationTimingFunction: 'ease-in-out',
@@ -692,40 +670,23 @@ export function MixerScreen() {
             />
           )}
 
-          {/* Top Row: Floating Telemetry Badges + Circular Corner Play/Pause */}
+          {/* Top Row: Single Active Status Pill + Play/Pause Orb */}
           <View style={styles.heroTopRow}>
-            <View style={styles.heroBadgesCol}>
-              <View style={styles.glassPill}>
-                <View
-                  style={[
-                    styles.glassDot,
-                    { backgroundColor: isPlaying ? dominantAccent : '#71717a' },
-                  ]}
-                />
-                <AppText
-                  variant="caption"
-                  weight="semiBold"
-                  color="#e4e4e7"
-                  style={styles.microText}
-                >
-                  {soloTrackId
-                    ? 'Solo Isolation'
-                    : isPlaying
-                    ? 'Gapless Loop'
-                    : 'Ready to Play'}
-                </AppText>
-              </View>
-
-              <View style={styles.glassPill}>
-                <AppText
-                  variant="caption"
-                  weight="semiBold"
-                  color="#e4e4e7"
-                  style={styles.microText}
-                >
-                  {activeTracks.length} / {TRACKS.length} Active
-                </AppText>
-              </View>
+            <View style={styles.glassPill}>
+              <View
+                style={[
+                  styles.glassDot,
+                  { backgroundColor: isPlaying ? dominantAccent : '#71717a' },
+                ]}
+              />
+              <AppText
+                variant="caption"
+                weight="semiBold"
+                color="#e4e4e7"
+                style={styles.microText}
+              >
+                {heroStatusLabel}
+              </AppText>
             </View>
 
             <Pressable
@@ -750,53 +711,41 @@ export function MixerScreen() {
             </Pressable>
           </View>
 
-          {/* Bottom Row: Scene Title + Proportional Mix Spectrum + Arrow Orb */}
-          <View style={styles.heroBottomRow}>
-            <View style={{ flex: 1, gap: 6 }}>
-              <AppText variant="h2" color="#ffffff" numberOfLines={1}>
-                {activePreset
-                  ? activePreset.name
-                  : activeTracks.length
+          {/* Bottom Row: Scene Title + Active Sounds + Mix Spectrum */}
+          <View style={styles.heroBottom}>
+            <AppText variant="h2" color="#ffffff" numberOfLines={1}>
+              {activePreset
+                ? activePreset.name
+                : activeTracks.length
                   ? 'Custom Mix'
                   : 'Silent Room'}
-              </AppText>
+            </AppText>
+
+            {activeTracks.length > 0 && (
               <AppText variant="caption" color="#a1a1aa" numberOfLines={1}>
-                {activeTracks.length > 0
-                  ? activeTracks.map((t) => t.name).join(' · ')
-                  : 'Turn on any sound tile below'}
+                {activeTracks.map((t) => t.name).join(' · ')}
               </AppText>
+            )}
 
-              <View style={styles.spectrumTrack}>
-                {activeTracks.length === 0 ? (
-                  <View style={styles.spectrumEmpty} />
-                ) : (
-                  activeTracks.map((t) => (
-                    <View
-                      key={t.id}
-                      style={[
-                        styles.spectrumSeg,
-                        {
-                          flex: Math.max(0.08, mix[t.id] ?? 0.08),
-                          backgroundColor: t.accent,
-                          opacity: isPlaying ? 0.95 : 0.45,
-                        },
-                      ]}
-                    />
-                  ))
-                )}
-              </View>
+            <View style={styles.spectrumTrack}>
+              {activeTracks.length === 0 ? (
+                <View style={styles.spectrumEmpty} />
+              ) : (
+                activeTracks.map((t) => (
+                  <View
+                    key={t.id}
+                    style={[
+                      styles.spectrumSeg,
+                      {
+                        flex: Math.max(0.08, mix[t.id] ?? 0.08),
+                        backgroundColor: t.accent,
+                        opacity: isPlaying ? 0.95 : 0.45,
+                      },
+                    ]}
+                  />
+                ))
+              )}
             </View>
-
-            <Pressable
-              onPress={() => {
-                haptics.light();
-                togglePlay();
-              }}
-              style={styles.heroArrowCircle}
-              accessibilityLabel={isPlaying ? 'Pause playback' : 'Start playback'}
-            >
-              <ArrowUpRight size={17} color="#e4e4e7" />
-            </Pressable>
           </View>
         </View>
 
@@ -806,7 +755,7 @@ export function MixerScreen() {
             <View style={styles.unlockBannerLeft}>
               <Crown size={15} color="#FACC15" />
               <AppText variant="caption" weight="semiBold" color="#f4f4f5" style={{ flex: 1 }}>
-                {asmrCount}-track ASMR Pack & 11 Themes unlock with a Ko-fi Supporter Code.
+                Unlock ASMR Pack, Pro AODs & 11 Themes in Settings.
               </AppText>
             </View>
             <Pressable
@@ -827,7 +776,7 @@ export function MixerScreen() {
         {/* Section Toolbar */}
         <View style={styles.sectionToolbar}>
           <AppText variant="eyebrow" color="#71717a">
-            SOUND LAYERS
+            SOUNDS
           </AppText>
 
           <View style={styles.toolbarRight}>
@@ -916,7 +865,7 @@ export function MixerScreen() {
           </View>
         </View>
 
-        {/* Horizontal Category Filter Rail (All / Active / Ambient / ASMR) */}
+        {/* Horizontal Category Filter Rail (All / Active / Ambient / ASMR Pack) */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -970,10 +919,7 @@ export function MixerScreen() {
         {visibleTracks.length === 0 ? (
           <View style={[styles.emptyStateCard, { backgroundColor: theme.card }]}>
             <AppText variant="body" weight="bold" color="#e4e4e7">
-              No active sound layers
-            </AppText>
-            <AppText variant="caption" color="#71717a">
-              Switch to All, Ambient, or ASMR Pack to turn on layers.
+              No active sounds
             </AppText>
           </View>
         ) : viewMode === 'bento' ? (
@@ -1048,9 +994,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   avatarCircle: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     borderRadius: 21,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.09)',
@@ -1081,23 +1032,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  greetingBlock: {
-    gap: 5,
+  greetingText: {
     marginTop: -2,
-  },
-  telemetryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  telemetryDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  telemetryText: {
-    letterSpacing: 1.1,
-    fontVariant: ['tabular-nums'],
+
   },
 
   saveRow: { flexDirection: 'row', gap: 8 },
@@ -1139,7 +1076,7 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     padding: 18,
     borderWidth: 1,
-    gap: 22,
+    gap: 20,
     overflow: 'hidden',
   },
   heroSheen: {
@@ -1152,11 +1089,8 @@ const styles = StyleSheet.create({
   },
   heroTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  heroBadgesCol: {
-    gap: 6,
   },
   glassPill: {
     alignSelf: 'flex-start',
@@ -1182,11 +1116,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 12,
+  heroBottom: {
+    gap: 6,
   },
   spectrumTrack: {
     flexDirection: 'row',
@@ -1199,16 +1130,6 @@ const styles = StyleSheet.create({
   },
   spectrumEmpty: { flex: 1, backgroundColor: 'rgba(255,255,255,0.06)' },
   spectrumSeg: { height: '100%', borderRadius: 99 },
-  heroArrowCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 
   unlockBanner: {
     flexDirection: 'row',
@@ -1291,7 +1212,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
     alignItems: 'center',
-    gap: 4,
   },
 
   bentoGrid: {
@@ -1308,7 +1228,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   bentoTapArea: {
-    gap: 14,
+    gap: 12,
   },
   bentoGlowFill: {
     position: 'absolute',
@@ -1359,25 +1279,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
   },
-  bentoMid: {
-    gap: 4,
-  },
-  bentoReadoutRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  bentoSubLabel: {
-    fontSize: 10,
-    letterSpacing: 0.9,
-  },
   bentoPctCluster: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   bentoPct: {
-    fontSize: 15,
+    fontSize: 13,
   },
 
   pillarsContainer: {

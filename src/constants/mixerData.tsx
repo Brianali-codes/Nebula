@@ -1,5 +1,5 @@
 import React from 'react';
-import type { TextStyle } from 'react-native';
+import { Platform, type TextStyle } from 'react-native';
 import {
   Bell,
   Bird,
@@ -58,6 +58,163 @@ export type SceneCategory = 'focus' | 'sleep' | 'nature' | 'lofi' | 'asmr' | 'cu
 export type BreakBehavior = 'duck' | 'pause' | 'keep';
 export type SupporterTier = 'espresso' | 'latte' | 'studio';
 
+export type AodStyleId =
+  // 4 Free Defaults
+  | 'minimal'
+  | 'stacked'
+  | 'retro_mono'
+  | 'classic_serif'
+  // 6 Supporter Pro
+  | 'neon_pulse'
+  | 'cyber_matrix'
+  | 'horizon_split'
+  | 'halo_ring'
+  | 'flip_desk'
+  | 'astral_dot';
+
+export type AodFontId = 'sans' | 'mono' | 'serif' | 'condensed';
+
+export interface AodConfig {
+  styleId: AodStyleId;
+  fontId: AodFontId;
+  use24Hour: boolean;
+  showSeconds: boolean;
+  showDate: boolean;
+  showSceneName: boolean;
+  dimLevel: number;
+  oledShift: boolean;
+  accentTint: boolean;
+}
+
+export interface AodStylePreset {
+  id: AodStyleId;
+  name: string;
+  subtitle: string;
+  defaultFont: AodFontId;
+  supporterOnly?: boolean;
+}
+
+export const DEFAULT_AOD_CONFIG: AodConfig = {
+  styleId: 'minimal',
+  fontId: 'sans',
+  use24Hour: true,
+  showSeconds: false,
+  showDate: true,
+  showSceneName: true,
+  dimLevel: 0.44,
+  oledShift: true,
+  accentTint: false,
+};
+
+export const AOD_STYLES: AodStylePreset[] = [
+  // 4 Free Default AOD Screens
+  {
+    id: 'minimal',
+    name: 'Pure Minimal',
+    subtitle: 'Clean OLED clock & muted date',
+    defaultFont: 'sans',
+  },
+  {
+    id: 'stacked',
+    name: 'Stacked Bold',
+    subtitle: 'Large vertical HH / MM layout',
+    defaultFont: 'condensed',
+  },
+  {
+    id: 'retro_mono',
+    name: 'Terminal Mono',
+    subtitle: 'Crisp fixed-width studio readout',
+    defaultFont: 'mono',
+  },
+  {
+    id: 'classic_serif',
+    name: 'Editorial Serif',
+    subtitle: 'Calm bedside serif with hairline',
+    defaultFont: 'serif',
+  },
+
+  // 6 Premium Supporter AOD Screens
+  {
+    id: 'neon_pulse',
+    name: 'Neon Glow',
+    subtitle: 'Soft theme-colored luminous digits',
+    defaultFont: 'sans',
+    supporterOnly: true,
+  },
+  {
+    id: 'cyber_matrix',
+    name: 'Matrix Grid',
+    subtitle: 'Bracketed telemetry & live readout',
+    defaultFont: 'mono',
+    supporterOnly: true,
+  },
+  {
+    id: 'horizon_split',
+    name: 'Horizon Split',
+    subtitle: 'Accent divider separating time & scene',
+    defaultFont: 'condensed',
+    supporterOnly: true,
+  },
+  {
+    id: 'halo_ring',
+    name: 'Eclipse Halo',
+    subtitle: 'Whisper-thin ambient ring frame',
+    defaultFont: 'sans',
+    supporterOnly: true,
+  },
+  {
+    id: 'flip_desk',
+    name: 'Retro Flip',
+    subtitle: 'OLED split-flap bedside clock tiles',
+    defaultFont: 'condensed',
+    supporterOnly: true,
+  },
+  {
+    id: 'astral_dot',
+    name: 'Astral Orbit',
+    subtitle: 'Single orbiting satellite in deep black',
+    defaultFont: 'serif',
+    supporterOnly: true,
+  },
+];
+
+export const AOD_FONT_OPTIONS: {
+  id: AodFontId;
+  label: string;
+  sample: string;
+}[] = [
+  { id: 'sans', label: 'Clean Sans', sample: '09:41' },
+  { id: 'mono', label: 'Mono', sample: '09:41' },
+  { id: 'serif', label: 'Serif', sample: '09:41' },
+  { id: 'condensed', label: 'Tight Bold', sample: '09:41' },
+];
+
+export function getAodFontStyle(fontId: AodFontId) {
+  switch (fontId) {
+    case 'mono':
+      return {
+        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+        letterSpacing: -1.5,
+      };
+    case 'serif':
+      return {
+        fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+        letterSpacing: -1,
+      };
+    case 'condensed':
+      return {
+        fontWeight: '800' as const,
+        letterSpacing: -4.5,
+      };
+    case 'sans':
+    default:
+      return {
+        fontWeight: '400' as const,
+        letterSpacing: -3,
+      };
+  }
+}
+
 export interface Preset {
   id: string;
   name: string;
@@ -77,6 +234,7 @@ export interface UserPrefs {
   startupPresetId: string;
   hasOnboarded: boolean;
   supporterTier: SupporterTier | null;
+  aod?: AodConfig;
 }
 
 export interface ThemePalette {
@@ -98,6 +256,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   startupPresetId: 'nebula-drift',
   hasOnboarded: false,
   supporterTier: null,
+  aod: DEFAULT_AOD_CONFIG,
 };
 
 const SUPPORTER_CODE_MAP: Record<string, SupporterTier> = {
@@ -385,7 +544,7 @@ export const BUILT_IN_PRESETS: Preset[] = [
     builtIn: true,
     supporterOnly: true,
     mix: { ...EMPTY_MIX, asmr_bamboo: 0.5, asmr_water_pour: 0.45, asmr_glass_tapping: 0.35 },
-  }
+  },
 ];
 
 export function normalizeMix(partial?: Partial<MixState>): MixState {

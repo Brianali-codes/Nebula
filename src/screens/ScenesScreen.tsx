@@ -22,7 +22,6 @@ import {
   Play,
   Search,
   Shuffle,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react-native';
@@ -258,8 +257,8 @@ export function ScenesScreen() {
       >
         {/* Top Header Row */}
         <View style={styles.topRow}>
-          <AppText variant="eyebrow" color="#94a3b8" style={styles.eyebrow}>
-            SCENE LIBRARY
+          <AppText variant="h1" color="#ffffff">
+            Scenes
           </AppText>
 
           <View style={styles.topActions}>
@@ -304,7 +303,7 @@ export function ScenesScreen() {
             <TextInput
               value={newName}
               onChangeText={setNewName}
-              placeholder="Name your current mixer levels..."
+              placeholder="Name this scene..."
               placeholderTextColor="#64748b"
               style={[styles.input, { backgroundColor: theme.card }]}
               returnKeyType="done"
@@ -334,36 +333,25 @@ export function ScenesScreen() {
         >
           <View style={styles.stageTop}>
             <View style={{ flex: 1, gap: 5 }}>
-              <View style={styles.stageBadgeRow}>
+              <View
+                style={[
+                  styles.statusChip,
+                  { backgroundColor: isPlaying ? `${dominantAccent}22` : 'rgba(255,255,255,0.06)' },
+                ]}
+              >
                 <View
                   style={[
-                    styles.statusChip,
-                    { backgroundColor: isPlaying ? `${dominantAccent}22` : 'rgba(255,255,255,0.06)' },
+                    styles.statusDot,
+                    { backgroundColor: isPlaying ? dominantAccent : '#64748b' },
                   ]}
-                >
-                  <View
-                    style={[
-                      styles.statusDot,
-                      { backgroundColor: isPlaying ? dominantAccent : '#64748b' },
-                    ]}
-                  />
-                  <AppText
-                    variant="eyebrow"
-                    weight="extraBold"
-                    color={isPlaying ? dominantAccent : '#94a3b8'}
-                    style={styles.statusChipText}
-                  >
-                    {activePreset ? activePreset.category : 'CUSTOM MIX'}
-                  </AppText>
-                </View>
-
+                />
                 <AppText
-                  variant="caption"
-                  weight="semiBold"
-                  color="#64748b"
-                  style={styles.microText}
+                  variant="eyebrow"
+                  weight="extraBold"
+                  color={isPlaying ? dominantAccent : '#94a3b8'}
+                  style={styles.statusChipText}
                 >
-                  {allPresets.length} scenes saved
+                  {activePreset ? activePreset.category : 'CUSTOM MIX'}
                 </AppText>
               </View>
 
@@ -377,16 +365,15 @@ export function ScenesScreen() {
                 {activePreset
                   ? activePreset.name
                   : activeTracks.length
-                  ? 'Unsaved Atmosphere'
-                  : 'Silent Canvas'}
+                  ? 'Custom Mix'
+                  : 'Silent Room'}
               </AppText>
-              <AppText variant="caption" color="#94a3b8" numberOfLines={1}>
-                {activeTracks.length > 0
-                  ? activeTracks
-                      .map((t) => `${t.name} ${Math.round((mix[t.id] ?? 0) * 100)}%`)
-                      .join(' · ')
-                  : 'Pick a curated scene below to begin'}
-              </AppText>
+
+              {activeTracks.length > 0 && (
+                <AppText variant="caption" color="#94a3b8" numberOfLines={1}>
+                  {activeTracks.map((t) => t.name).join(' · ')}
+                </AppText>
+              )}
             </View>
 
             <Pressable
@@ -428,50 +415,36 @@ export function ScenesScreen() {
           </View>
 
           {/* Stage Quick Actions */}
-          <View style={styles.stageFooter}>
-            <View style={styles.stageQuickActions}>
-              <Pressable onPress={handleSurpriseScene} style={styles.stageBtn}>
-                <Shuffle size={13} color="#e2e8f0" />
-                <AppText variant="caption" weight="semiBold" color="#e2e8f0">
-                  Surprise Me
-                </AppText>
-              </Pressable>
+          <View style={styles.stageQuickActions}>
+            <Pressable onPress={handleSurpriseScene} style={styles.stageBtn}>
+              <Shuffle size={13} color="#e2e8f0" />
+              <AppText variant="caption" weight="semiBold" color="#e2e8f0">
+                Surprise Me
+              </AppText>
+            </Pressable>
 
-              <Pressable
-                onPress={() => {
-                  setShowSearch((v) => !v);
-                  if (showSearch) setQuery('');
-                }}
-                style={[
-                  styles.stageBtn,
-                  showSearch && {
-                    borderColor: `${dominantAccent}66`,
-                    backgroundColor: `${dominantAccent}1a`,
-                  },
-                ]}
-              >
-                <Search size={13} color={showSearch ? dominantAccent : '#94a3b8'} />
-                <AppText
-                  variant="caption"
-                  weight="semiBold"
-                  color={showSearch ? dominantAccent : '#94a3b8'}
-                >
-                  Search
-                </AppText>
-              </Pressable>
-            </View>
-
-            <View style={styles.sparkleHint}>
-              <Sparkles size={12} color="#64748b" />
+            <Pressable
+              onPress={() => {
+                setShowSearch((v) => !v);
+                if (showSearch) setQuery('');
+              }}
+              style={[
+                styles.stageBtn,
+                showSearch && {
+                  borderColor: `${dominantAccent}66`,
+                  backgroundColor: `${dominantAccent}1a`,
+                },
+              ]}
+            >
+              <Search size={13} color={showSearch ? dominantAccent : '#94a3b8'} />
               <AppText
                 variant="caption"
                 weight="semiBold"
-                color="#64748b"
-                style={styles.microText}
+                color={showSearch ? dominantAccent : '#94a3b8'}
               >
-                Tap active to pause
+                Search
               </AppText>
-            </View>
+            </Pressable>
           </View>
         </View>
 
@@ -481,7 +454,7 @@ export function ScenesScreen() {
             <View style={styles.unlockBannerLeft}>
               <Crown size={15} color="#FACC15" />
               <AppText variant="caption" weight="semiBold" color="#f4f4f5" style={{ flex: 1 }}>
-                ASMR Scenes & 22-track ASMR Pack unlock with a Ko-fi Supporter Code.
+                Unlock ASMR Scenes & Pack in Settings.
               </AppText>
             </View>
             <Pressable
@@ -505,7 +478,7 @@ export function ScenesScreen() {
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Filter by mood, sound, or scene name..."
+              placeholder="Search scenes..."
               placeholderTextColor="#64748b"
               style={[styles.input, { backgroundColor: theme.card }]}
               autoFocus
@@ -573,8 +546,8 @@ export function ScenesScreen() {
             </AppText>
             <AppText variant="caption" color="#64748b" style={styles.emptySub}>
               {filter === 'custom' && !query
-                ? 'Dial in layers on the Mixer tab, then tap Save Current to keep your favorite recipes.'
-                : 'Try clearing your search or switching back to All scenes.'}
+                ? 'Dial in layers on the Mixer tab, then tap Save Current.'
+                : 'Try clearing your search or switching back to All.'}
             </AppText>
             <Pressable
               onPress={() => {
@@ -584,7 +557,7 @@ export function ScenesScreen() {
               style={[styles.emptyBtn, { backgroundColor: `${dominantAccent}22` }]}
             >
               <AppText variant="caption" weight="bold" color={dominantAccent}>
-                Show All Scenes
+                Show All
               </AppText>
             </Pressable>
           </View>
@@ -815,9 +788,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  eyebrow: {
-    letterSpacing: 1.5,
-  },
   microText: {
     fontSize: 11,
   },
@@ -880,8 +850,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 14,
   },
-  stageBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   statusChip: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -915,12 +885,6 @@ const styles = StyleSheet.create({
   },
   spectrumEmpty: { flex: 1, backgroundColor: 'rgba(255,255,255,0.06)' },
   spectrumSegment: { height: '100%', borderRadius: 99 },
-  stageFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
   stageQuickActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   stageBtn: {
     flexDirection: 'row',
@@ -933,7 +897,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
   },
-  sparkleHint: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 
   // Unlock Banner
   unlockBanner: {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   Animated,
@@ -13,159 +13,66 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Clock,
   Coffee,
-  Eye,
-  EyeOff,
+  Crown,
   Minimize2,
   Moon,
   Pause,
   Play,
+  RotateCw,
+  SlidersHorizontal,
   Timer,
   Volume2,
   VolumeX,
 } from 'lucide-react-native';
-import { formatTime } from '../constants/mixerData';
+import {
+  AOD_STYLES,
+  DEFAULT_AOD_CONFIG,
+  formatTime,
+  type AodConfig,
+} from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
-import { EqualizerBars, TactileFader } from './TactileFader';
+import { AodClockFace } from './AodClockFace';
+import { AodCustomizerModal } from './AodCustomizerModal';
+import { TactileFader } from './TactileFader';
 import { AppText } from './AppText';
 import { haptics } from '../utils/haptics';
 
 interface ZenFocusModalProps {
   visible: boolean;
   onClose: () => void;
+  /** Open the live AOD Customizer sheet immediately on mount */
+  initialCustomize?: boolean;
 }
 
 type DisplayMode = 'auto' | 'clock' | 'timer';
 
-interface StarSpec {
-  id: number;
-  xPct: number;
-  yPct: number;
-  size: number;
-  duration: number;
-  delay: number;
-  driftY: number;
-  useAccent: boolean;
-}
+const AUTO_DIM_DELAY_MS = 4000;
+const OPEN_DIM_DELAY_MS = 700;
 
-const STAR_SPECS: StarSpec[] = [
-  { id: 0, xPct: 12, yPct: 18, size: 3, duration: 5200, delay: 0, driftY: -22, useAccent: true },
-  { id: 1, xPct: 84, yPct: 14, size: 2.5, duration: 6400, delay: 900, driftY: -18, useAccent: false },
-  { id: 2, xPct: 26, yPct: 32, size: 2, duration: 4800, delay: 400, driftY: -26, useAccent: false },
-  { id: 3, xPct: 74, yPct: 28, size: 3.5, duration: 5800, delay: 1400, driftY: -20, useAccent: true },
-  { id: 4, xPct: 8, yPct: 54, size: 2.5, duration: 6800, delay: 300, driftY: -24, useAccent: false },
-  { id: 5, xPct: 91, yPct: 48, size: 3, duration: 5400, delay: 1800, driftY: -19, useAccent: true },
-  { id: 6, xPct: 19, yPct: 72, size: 3.5, duration: 6100, delay: 700, driftY: -25, useAccent: true },
-  { id: 7, xPct: 82, yPct: 68, size: 2, duration: 4900, delay: 1100, driftY: -16, useAccent: false },
-  { id: 8, xPct: 42, yPct: 16, size: 2, duration: 7000, delay: 1600, driftY: -20, useAccent: false },
-  { id: 9, xPct: 62, yPct: 82, size: 3, duration: 5600, delay: 500, driftY: -22, useAccent: true },
-  { id: 10, xPct: 34, yPct: 86, size: 2.5, duration: 6300, delay: 1200, driftY: -18, useAccent: false },
-  { id: 11, xPct: 55, yPct: 22, size: 2.5, duration: 5900, delay: 200, driftY: -24, useAccent: false },
-  { id: 12, xPct: 15, yPct: 40, size: 2, duration: 6600, delay: 1500, driftY: -18, useAccent: false },
-  { id: 13, xPct: 88, yPct: 78, size: 3, duration: 5300, delay: 800, driftY: -22, useAccent: true },
-];
-
-function formatWallClock(date: Date) {
-  const h = date.getHours();
-  const m = date.getMinutes();
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+function getClockParts(date: Date, use24Hour: boolean) {
+  const rawH = date.getHours();
+  const h = use24Hour ? rawH : rawH % 12 || 12;
+  const hh = String(h).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const ss = String(date.getSeconds()).padStart(2, '0');
+  const meridiem = rawH >= 12 ? 'PM' : 'AM';
+  return { hh, mm, ss, meridiem };
 }
 
 function formatDateLine(date: Date) {
   return date.toLocaleDateString([], {
-    weekday: 'long',
+    weekday: 'short',
     month: 'short',
     day: 'numeric',
   });
 }
 
-function centeredRingBox(size: number, containerSize: number) {
-  const offset = (containerSize - size) / 2;
-  return {
-    position: 'absolute' as const,
-    width: size,
-    height: size,
-    borderRadius: size / 2,
-    top: offset,
-    left: offset,
-  };
-}
-
-/** Single twinkling, drifting star mote */
-function AmbientStar({
-  spec,
-  accent,
-  active,
-  screenWidth,
-  screenHeight,
-}: {
-  spec: StarSpec;
-  accent: string;
-  active: boolean;
-  screenWidth: number;
-  screenHeight: number;
-}) {
-  const anim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const useNative = Platform.OS !== 'web';
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(spec.delay),
-        Animated.timing(anim, {
-          toValue: 1,
-          duration: active ? spec.duration : spec.duration * 1.4,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
-        }),
-        Animated.timing(anim, {
-          toValue: 0,
-          duration: active ? spec.duration : spec.duration * 1.4,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [anim, active, spec.delay, spec.duration]);
-
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        left: (spec.xPct / 100) * screenWidth,
-        top: (spec.yPct / 100) * screenHeight,
-        width: spec.size,
-        height: spec.size,
-        borderRadius: spec.size / 2,
-        backgroundColor: spec.useAccent ? accent : '#ffffff',
-        opacity: anim.interpolate({
-          inputRange: [0, 0.5, 1],
-          outputRange: [0.1, active ? 0.72 : 0.35, 0.1],
-        }),
-        transform: [
-          {
-            translateY: anim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, spec.driftY],
-            }),
-          },
-          {
-            scale: anim.interpolate({
-              inputRange: [0, 0.5, 1],
-              outputRange: [0.7, 1.35, 0.7],
-            }),
-          },
-        ],
-      }}
-    />
-  );
-}
-
-export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
+export function ZenFocusModal({
+  visible,
+  onClose,
+  initialCustomize = false,
+}: ZenFocusModalProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isWide = width >= 620;
@@ -173,11 +80,11 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
   const {
     isPlaying,
     masterVol,
-    mix,
     activeTracks,
     activePreset,
     dominantAccent,
     theme,
+    prefs,
     sleepSecondsLeft,
     sleepProgress,
     pomoRunning,
@@ -191,11 +98,20 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
 
   const [now, setNow] = useState(() => new Date());
   const [displayMode, setDisplayMode] = useState<DisplayMode>('auto');
-  const [minimalUi, setMinimalUi] = useState(false);
+  const [isAwake, setIsAwake] = useState(false);
+  const [isLandscape, setIsLandscape] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [unlockNotice, setUnlockNotice] = useState(false);
+
+  const isSupporter = Boolean(prefs.supporterTier);
+  const rawAod: AodConfig = { ...DEFAULT_AOD_CONFIG, ...(prefs.aod ?? {}) };
+  const selectedPreset = AOD_STYLES.find((s) => s.id === rawAod.styleId);
+  const effectiveStyleId =
+    selectedPreset?.supporterOnly && !isSupporter ? 'minimal' : rawAod.styleId;
+
+  const aod: AodConfig = { ...rawAod, styleId: effectiveStyleId };
 
   const hasActiveTimer = pomoRunning || sleepSecondsLeft !== null;
-  const isAnimated = visible && (isPlaying || hasActiveTimer);
-
   const showingTimer =
     displayMode === 'timer'
       ? hasActiveTimer
@@ -214,10 +130,118 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
       ? '#34d399'
       : dominantAccent;
 
-  const secondaryAccent = useMemo(() => {
-    const sorted = [...activeTracks].sort((a, b) => (mix[b.id] ?? 0) - (mix[a.id] ?? 0));
-    return sorted[1]?.accent ?? theme.accent;
-  }, [activeTracks, mix, theme.accent]);
+  const dimAnim = useRef(new Animated.Value(0)).current;
+  const controlsOpacity = useRef(new Animated.Value(0)).current;
+  const shiftX = useRef(new Animated.Value(0)).current;
+  const shiftY = useRef(new Animated.Value(0)).current;
+  const dimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearDimTimer = useCallback(() => {
+    if (dimTimerRef.current) {
+      clearTimeout(dimTimerRef.current);
+      dimTimerRef.current = null;
+    }
+  }, []);
+
+  const enterAodDim = useCallback(
+    (duration = 1200) => {
+      clearDimTimer();
+      setIsAwake(false);
+      const useNative = Platform.OS !== 'web';
+      Animated.parallel([
+        Animated.timing(dimAnim, {
+          toValue: 1,
+          duration,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(controlsOpacity, {
+          toValue: 0,
+          duration: Math.min(500, duration),
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: useNative,
+        }),
+      ]).start();
+    },
+    [clearDimTimer, dimAnim, controlsOpacity]
+  );
+
+  const scheduleAutoDim = useCallback(
+    (delay = AUTO_DIM_DELAY_MS) => {
+      clearDimTimer();
+      dimTimerRef.current = setTimeout(() => {
+        enterAodDim(1200);
+      }, delay);
+    },
+    [clearDimTimer, enterAodDim]
+  );
+
+  const wakeControls = useCallback(() => {
+    setIsAwake(true);
+    const useNative = Platform.OS !== 'web';
+    Animated.parallel([
+      Animated.timing(dimAnim, {
+        toValue: 0,
+        duration: 240,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: useNative,
+      }),
+      Animated.timing(controlsOpacity, {
+        toValue: 1,
+        duration: 240,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: useNative,
+      }),
+    ]).start();
+    scheduleAutoDim(AUTO_DIM_DELAY_MS);
+  }, [dimAnim, controlsOpacity, scheduleAutoDim]);
+
+  // Auto-dim on open & reset on close
+  useEffect(() => {
+    if (!visible) {
+      clearDimTimer();
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      setIsAwake(false);
+      setIsLandscape(false);
+      setCustomizeOpen(false);
+      setUnlockNotice(false);
+      setDisplayMode('auto');
+      dimAnim.setValue(0);
+      controlsOpacity.setValue(0);
+      shiftX.setValue(0);
+      shiftY.setValue(0);
+      return;
+    }
+
+    if (initialCustomize) {
+      // Open directly in live dimmed state with customizer sheet up
+      setCustomizeOpen(true);
+      setIsAwake(false);
+      dimAnim.setValue(1);
+      controlsOpacity.setValue(0);
+      return;
+    }
+
+    dimAnim.setValue(0);
+    controlsOpacity.setValue(0);
+    setIsAwake(false);
+
+    dimTimerRef.current = setTimeout(() => {
+      enterAodDim(1400);
+    }, OPEN_DIM_DELAY_MS);
+
+    return () => clearDimTimer();
+  }, [
+    visible,
+    initialCustomize,
+    clearDimTimer,
+    dimAnim,
+    controlsOpacity,
+    enterAodDim,
+    shiftX,
+    shiftY,
+  ]);
 
   useEffect(() => {
     if (!visible) return;
@@ -226,12 +250,43 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
     return () => clearInterval(id);
   }, [visible]);
 
+  // Optional 60s OLED burn-in pixel-shift (paused while customizing)
   useEffect(() => {
-    if (!visible) {
-      setMinimalUi(false);
-      setDisplayMode('auto');
+    if (!visible || !aod.oledShift || customizeOpen) {
+      shiftX.setValue(0);
+      shiftY.setValue(0);
+      return;
     }
-  }, [visible]);
+    const useNative = Platform.OS !== 'web';
+    const offsets = [
+      { x: 0, y: 0 },
+      { x: 5, y: -6 },
+      { x: -5, y: -4 },
+      { x: 4, y: 6 },
+      { x: -6, y: 4 },
+    ];
+    let idx = 0;
+
+    const id = setInterval(() => {
+      idx = (idx + 1) % offsets.length;
+      Animated.parallel([
+        Animated.timing(shiftX, {
+          toValue: offsets[idx].x,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(shiftY, {
+          toValue: offsets[idx].y,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+      ]).start();
+    }, 60000);
+
+    return () => clearInterval(id);
+  }, [visible, aod.oledShift, customizeOpen, shiftX, shiftY]);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -249,146 +304,73 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
     if (!visible || Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
-      } else if (e.code === 'Space') {
+        if (customizeOpen) setCustomizeOpen(false);
+        else onClose();
+      } else if (e.code === 'Space' && !customizeOpen) {
         e.preventDefault();
         togglePlay();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [visible, onClose, togglePlay]);
+  }, [visible, customizeOpen, onClose, togglePlay]);
 
-  const orbitOuter = useRef(new Animated.Value(0)).current;
-  const orbitMid = useRef(new Animated.Value(0)).current;
-  const orbitInner = useRef(new Animated.Value(0)).current;
-  const rippleOne = useRef(new Animated.Value(0)).current;
-  const rippleTwo = useRef(new Animated.Value(0)).current;
-  const breatheAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!visible) return;
-    const useNative = Platform.OS !== 'web';
-
-    orbitOuter.setValue(0);
-    orbitMid.setValue(0);
-    orbitInner.setValue(0);
-
-    const outerLoop = Animated.loop(
-      Animated.timing(orbitOuter, {
-        toValue: 1,
-        duration: isAnimated ? 26000 : 48000,
-        easing: Easing.linear,
-        useNativeDriver: useNative,
-      })
-    );
-
-    const midLoop = Animated.loop(
-      Animated.timing(orbitMid, {
-        toValue: 1,
-        duration: isAnimated ? 19000 : 36000,
-        easing: Easing.linear,
-        useNativeDriver: useNative,
-      })
-    );
-
-    const innerLoop = Animated.loop(
-      Animated.timing(orbitInner, {
-        toValue: 1,
-        duration: isAnimated ? 14000 : 28000,
-        easing: Easing.linear,
-        useNativeDriver: useNative,
-      })
-    );
-
-    outerLoop.start();
-    midLoop.start();
-    innerLoop.start();
-
-    return () => {
-      outerLoop.stop();
-      midLoop.stop();
-      innerLoop.stop();
-    };
-  }, [visible, isAnimated, orbitOuter, orbitMid, orbitInner]);
-
-  useEffect(() => {
-    const useNative = Platform.OS !== 'web';
-
-    if (!isAnimated) {
-      rippleOne.stopAnimation();
-      rippleTwo.stopAnimation();
-      breatheAnim.stopAnimation();
-      rippleOne.setValue(0);
-      rippleTwo.setValue(0);
-      Animated.timing(breatheAnim, {
-        toValue: 0,
-        duration: 400,
-        useNativeDriver: useNative,
-      }).start();
-      return;
-    }
-
-    const r1Loop = Animated.loop(
-      Animated.timing(rippleOne, {
-        toValue: 1,
-        duration: 4600,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: useNative,
-      })
-    );
-
-    const r2Loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(2300),
-        Animated.timing(rippleTwo, {
-          toValue: 1,
-          duration: 4600,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: useNative,
-        }),
-      ])
-    );
-
-    const breatheLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breatheAnim, {
-          toValue: 1,
-          duration: 3200,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
-        }),
-        Animated.timing(breatheAnim, {
-          toValue: 0,
-          duration: 3200,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
-        }),
-      ])
-    );
-
-    r1Loop.start();
-    r2Loop.start();
-    breatheLoop.start();
-
-    return () => {
-      r1Loop.stop();
-      r2Loop.stop();
-      breatheLoop.stop();
-    };
-  }, [isAnimated, rippleOne, rippleTwo, breatheAnim]);
-
-  const cycleDisplayMode = () => {
-    if (!hasActiveTimer) return;
+  const openCustomizer = () => {
     haptics.tick();
-    setDisplayMode((prev) => (prev === 'clock' ? 'timer' : 'clock'));
+    clearDimTimer();
+    setIsLandscape(false);
+    setCustomizeOpen(true);
+    // Dim to actual AOD brightness so user sees true brightness & face live
+    enterAodDim(300);
   };
 
-  const heroTime = showingTimer
-    ? activeTimerKind === 'pomodoro'
+  const closeCustomizer = () => {
+    haptics.tick();
+    setCustomizeOpen(false);
+    enterAodDim(500);
+  };
+
+  const handleProUnlockNotice = () => {
+    setUnlockNotice(true);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setUnlockNotice(false), 3200);
+  };
+
+  const handleBackdropTap = () => {
+    if (customizeOpen) {
+      closeCustomizer();
+      return;
+    }
+    if (isAwake) {
+      enterAodDim(500);
+    } else {
+      haptics.tick();
+      wakeControls();
+    }
+  };
+
+  const cycleDisplayMode = () => {
+    if (customizeOpen) return;
+    if (!hasActiveTimer) {
+      handleBackdropTap();
+      return;
+    }
+    haptics.tick();
+    setDisplayMode((prev) => (prev === 'clock' ? 'timer' : 'clock'));
+    if (isAwake) scheduleAutoDim();
+  };
+
+  const toggleLandscape = () => {
+    haptics.tick();
+    setIsLandscape((prev) => !prev);
+    scheduleAutoDim();
+  };
+
+  const { hh, mm, ss, meridiem } = getClockParts(now, aod.use24Hour);
+  const timerFormatted =
+    activeTimerKind === 'pomodoro'
       ? formatTime(pomoSecondsLeft)
-      : formatTime(sleepSecondsLeft ?? 0)
-    : formatWallClock(now);
+      : formatTime(sleepSecondsLeft ?? 0);
 
   const timerProgress =
     activeTimerKind === 'pomodoro'
@@ -397,10 +379,29 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
       ? sleepProgress
       : 0;
 
-  const ringBaseSize = isWide ? 380 : Math.min(320, Math.floor(width - 44));
-  const rippleSize = Math.round(ringBaseSize * 0.72);
-  const midRingSize = Math.round(ringBaseSize * 0.8);
-  const innerRingSize = Math.round(ringBaseSize * 0.62);
+  const sceneLabel = activePreset
+    ? activePreset.name
+    : activeTracks.length > 0
+    ? `${activeTracks.length} sounds`
+    : 'Quiet Space';
+
+  const clockColor =
+    aod.accentTint || aod.styleId === 'neon_pulse'
+      ? primaryAccent
+      : '#f4f4f5';
+
+  const aodClockOpacity = dimAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.95, aod.dimLevel],
+  });
+
+  const aodMetaOpacity = dimAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.75, Math.max(0.22, aod.dimLevel - 0.1)],
+  });
+
+  const stageWidth = isLandscape ? height : width;
+  const stageHeight = isLandscape ? width : height;
 
   return (
     <Modal
@@ -408,454 +409,281 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
       animationType="fade"
       transparent={false}
       statusBarTranslucent
-      onRequestClose={onClose}
+      supportedOrientations={['portrait', 'landscape']}
+      onRequestClose={() => {
+        if (customizeOpen) closeCustomizer();
+        else onClose();
+      }}
     >
-      <View
-        style={[
-          styles.root,
-          {
-            width,
-            height,
-            backgroundColor: theme.bg,
-            paddingTop: Math.max(insets.top, 20),
-            paddingBottom: Math.max(insets.bottom, 26),
-          },
-        ]}
-      >
-        <StatusBar barStyle="light-content" backgroundColor={theme.bg} />
+      <View style={[styles.root, { width, height }]}>
+        <StatusBar hidden={visible} barStyle="light-content" backgroundColor="#000000" />
 
-        {/* Ambient Drifting Starfield */}
-        <View pointerEvents="none" style={[styles.starfield, { width, height }]}>
-          {STAR_SPECS.map((spec) => (
-            <AmbientStar
-              key={spec.id}
-              spec={spec}
-              accent={spec.id % 2 === 0 ? primaryAccent : secondaryAccent}
-              active={isAnimated}
-              screenWidth={width}
-              screenHeight={height}
-            />
-          ))}
-        </View>
-
-        <View style={styles.inner}>
-          {/* Top Bar */}
-          <View style={styles.topBar}>
-            <View
+        {/* Rotatable Stage Container */}
+        <View
+          style={[
+            styles.stageContainer,
+            {
+              width: stageWidth,
+              height: stageHeight,
+              paddingTop: isLandscape ? 16 : Math.max(insets.top, 20),
+              paddingBottom: isLandscape ? 18 : Math.max(insets.bottom, 26),
+              paddingLeft: isLandscape ? Math.max(insets.bottom, 24) : 22,
+              paddingRight: isLandscape ? Math.max(insets.top, 24) : 22,
+              transform: [{ rotate: isLandscape ? '90deg' : '0deg' }],
+            },
+          ]}
+        >
+          {/* Neon Glow Pro OLED Edge-Lighting Frame */}
+          {aod.styleId === 'neon_pulse' && (
+            <Animated.View
+              pointerEvents="none"
               style={[
-                styles.statusBadge,
+                StyleSheet.absoluteFill,
                 {
-                  backgroundColor: `${primaryAccent}1c`,
-                  borderColor: `${primaryAccent}44`,
-                  opacity: minimalUi ? 0.45 : 1,
+                  borderWidth: 2,
+                  borderRadius: 34,
+                  borderColor: primaryAccent,
+                  opacity: dimAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.45, Math.max(0.18, aod.dimLevel * 0.55)],
+                  }),
                 },
               ]}
+            />
+          )}
+
+          {/* Full-stage tap target to wake / re-dim */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropTap} />
+
+          <View
+            style={[styles.inner, isLandscape && styles.innerLandscape]}
+            pointerEvents="box-none"
+          >
+            {/* Top Bar (wake-on-tap only) */}
+            <Animated.View
+              style={[styles.topBar, { opacity: controlsOpacity }]}
+              pointerEvents={isAwake && !customizeOpen ? 'box-none' : 'none'}
             >
-              <View
-                style={[
-                  styles.statusDot,
-                  { backgroundColor: isPlaying || hasActiveTimer ? primaryAccent : '#64748b' },
-                ]}
-              />
-              {showingTimer && activeTimerKind === 'pomodoro' ? (
-                pomoPhase === 'work' ? (
-                  <Timer size={12} color={primaryAccent} />
-                ) : (
-                  <Coffee size={12} color={primaryAccent} />
-                )
-              ) : showingTimer && activeTimerKind === 'sleep' ? (
-                <Moon size={12} color={primaryAccent} />
-              ) : (
-                <Clock size={12} color={primaryAccent} />
-              )}
-              <AppText
-                variant="eyebrow"
-                weight="extraBold"
-                color={primaryAccent}
-                style={styles.statusText}
-              >
-                {showingTimer
-                  ? activeTimerKind === 'pomodoro'
-                    ? pomoPhase === 'work'
-                      ? 'FOCUS TIMER'
-                      : 'SHORT BREAK'
-                    : 'SLEEP TIMER'
-                  : 'ZEN MODE'}
+              <AppText variant="caption" weight="medium" color="#52525b">
+                Tap to dim
               </AppText>
-            </View>
 
-            <View style={styles.topBtns}>
-              <Pressable
-                onPress={() => {
-                  haptics.tick();
-                  setMinimalUi((v) => !v);
-                }}
-                style={({ pressed }) => [
-                  styles.iconCircle,
-                  { backgroundColor: theme.card },
-                  pressed && { opacity: 0.75 },
-                ]}
-                accessibilityLabel={minimalUi ? 'Show controls' : 'Hide controls'}
-              >
-                {minimalUi ? (
-                  <Eye size={17} color={primaryAccent} />
-                ) : (
-                  <EyeOff size={17} color="#94a3b8" />
-                )}
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  haptics.tick();
-                  onClose();
-                }}
-                style={({ pressed }) => [
-                  styles.iconCircle,
-                  { backgroundColor: theme.card },
-                  pressed && { opacity: 0.75 },
-                ]}
-                accessibilityLabel="Close Zen Focus mode"
-              >
-                <Minimize2 size={17} color="#e2e8f0" />
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Centerpiece Clock + Astrolabe locked together */}
-          <View style={styles.centerStage}>
-            <View
-              style={[
-                styles.astrolabeStage,
-                { width: ringBaseSize, height: ringBaseSize },
-              ]}
-            >
-              {/* Expanding Ripple 1 */}
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  centeredRingBox(rippleSize, ringBaseSize),
-                  styles.rippleRing,
-                  {
-                    borderColor: primaryAccent,
-                    opacity: rippleOne.interpolate({
-                      inputRange: [0, 0.25, 1],
-                      outputRange: [0, 0.32, 0],
-                    }),
-                    transform: [
-                      {
-                        scale: rippleOne.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.82, 1.68],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              />
-
-              {/* Expanding Ripple 2 (staggered) */}
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  centeredRingBox(rippleSize, ringBaseSize),
-                  styles.rippleRing,
-                  {
-                    borderColor: secondaryAccent,
-                    opacity: rippleTwo.interpolate({
-                      inputRange: [0, 0.25, 1],
-                      outputRange: [0, 0.24, 0],
-                    }),
-                    transform: [
-                      {
-                        scale: rippleTwo.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.82, 1.68],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              />
-
-              {/* Outer Orbital Ring (Clockwise) */}
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  centeredRingBox(ringBaseSize, ringBaseSize),
-                  styles.orbitRing,
-                  {
-                    borderColor: `${primaryAccent}28`,
-                    transform: [
-                      {
-                        rotate: orbitOuter.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ['0deg', '360deg'],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.satelliteDot,
-                    {
-                      top: -4,
-                      left: ringBaseSize / 2 - 4,
-                      backgroundColor: primaryAccent,
-                      shadowColor: primaryAccent,
-                    },
-                  ]}
-                />
-                <View
-                  style={[
-                    styles.satelliteSmall,
-                    {
-                      bottom: -2.5,
-                      left: ringBaseSize / 2 - 2.5,
-                      backgroundColor: `${primaryAccent}99`,
-                    },
-                  ]}
-                />
-              </Animated.View>
-
-              {/* Middle Orbital Ring (Counter-Clockwise) */}
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  centeredRingBox(midRingSize, ringBaseSize),
-                  styles.orbitRing,
-                  {
-                    borderColor: `${secondaryAccent}2A`,
-                    borderStyle: 'dashed',
-                    transform: [
-                      {
-                        rotate: orbitMid.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ['360deg', '0deg'],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.satelliteDot,
-                    {
-                      right: -4,
-                      top: midRingSize / 2 - 4,
-                      backgroundColor: secondaryAccent,
-                      shadowColor: secondaryAccent,
-                    },
-                  ]}
-                />
-              </Animated.View>
-
-              {/* Inner Orbital Ring (Clockwise) */}
-              <Animated.View
-                pointerEvents="none"
-                style={[
-                  centeredRingBox(innerRingSize, ringBaseSize),
-                  styles.orbitRing,
-                  {
-                    borderColor: 'rgba(255,255,255,0.09)',
-                    transform: [
-                      {
-                        rotate: orbitInner.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: ['0deg', '360deg'],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.satelliteSmall,
-                    {
-                      left: -2.5,
-                      top: innerRingSize / 2 - 2.5,
-                      backgroundColor: '#ffffff',
-                    },
-                  ]}
-                />
-              </Animated.View>
-
-              {/* Clock & Scene Readout Centered Inside the Rings */}
-              <View style={styles.clockOverlayContent}>
-                <View style={styles.sceneIdentity}>
-                  <EqualizerBars active={isPlaying} color={primaryAccent} />
-                  <AppText variant="h3" color="#e2e8f0" numberOfLines={1}>
-                    {activePreset
-                      ? activePreset.name
-                      : activeTracks.length > 0
-                      ? 'Custom Atmosphere'
-                      : 'Quiet Space'}
-                  </AppText>
-                </View>
-
+              <View style={styles.topBtns}>
                 <Pressable
-                  onPress={cycleDisplayMode}
-                  disabled={!hasActiveTimer}
-                  style={styles.clockPressable}
+                  onPress={openCustomizer}
+                  style={({ pressed }) => [
+                    styles.iconCircle,
+                    { backgroundColor: theme.card },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  accessibilityLabel="Customize AOD screen"
                 >
-                  <AppText
-                    variant="display"
-                    color="#ffffff"
-                    style={[styles.heroClock, isWide && styles.heroClockWide]}
-                  >
-                    {heroTime}
-                  </AppText>
+                  <SlidersHorizontal size={16} color={primaryAccent} />
                 </Pressable>
 
-                {showingTimer ? (
-                  <View style={styles.timerMetaWrap}>
-                    <View style={styles.progressTrack}>
-                      <View
-                        style={[
-                          styles.progressFill,
-                          {
-                            width: `${timerProgress * 100}%`,
-                            backgroundColor: primaryAccent,
-                          },
-                        ]}
-                      />
-                    </View>
-                    <AppText
-                      variant="caption"
-                      weight="medium"
-                      color="#94a3b8"
-                      style={styles.subCaption}
-                    >
-                      Tap time to view live clock ·{' '}
-                      {activeTimerKind === 'pomodoro'
-                        ? pomoPhase === 'work'
-                          ? 'Stay in the flow'
-                          : 'Rest your eyes'
-                        : 'Gentle fade at zero'}
-                    </AppText>
-                  </View>
-                ) : (
-                  <View style={styles.clockMetaWrap}>
-                    <AppText
-                      variant="body"
-                      weight="semiBold"
-                      color="#cbd5e1"
-                      style={styles.dateLine}
-                    >
-                      {formatDateLine(now)}
-                    </AppText>
-                    {activeTracks.length > 0 && (
-                      <AppText
-                        variant="caption"
-                        weight="medium"
-                        color="#94a3b8"
-                        style={styles.subCaption}
-                        numberOfLines={1}
-                      >
-                        {activeTracks.map((t) => t.name).join(' · ')}
-                      </AppText>
-                    )}
-                    {hasActiveTimer && (
-                      <Pressable onPress={cycleDisplayMode} style={styles.switchHintPill}>
-                        <AppText
-                          variant="caption"
-                          weight="bold"
-                          color={primaryAccent}
-                          style={styles.switchHintText}
-                        >
-                          Tap clock to show active timer
-                        </AppText>
-                      </Pressable>
-                    )}
-                  </View>
-                )}
+                <Pressable
+                  onPress={toggleLandscape}
+                  style={({ pressed }) => [
+                    styles.iconCircle,
+                    {
+                      backgroundColor: isLandscape ? `${primaryAccent}22` : theme.card,
+                      borderColor: isLandscape
+                        ? `${primaryAccent}66`
+                        : 'rgba(255,255,255,0.08)',
+                    },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  accessibilityLabel={
+                    isLandscape ? 'Switch to portrait mode' : 'Switch to landscape desk mode'
+                  }
+                >
+                  <RotateCw
+                    size={16}
+                    color={isLandscape ? primaryAccent : '#e2e8f0'}
+                  />
+                </Pressable>
 
-                {activeTracks.length > 0 && (
-                  <View style={styles.spectrumBar}>
-                    {activeTracks.map((t) => (
-                      <View
-                        key={t.id}
-                        style={[
-                          styles.spectrumSeg,
-                          {
-                            flex: Math.max(0.08, mix[t.id] ?? 0.08),
-                            backgroundColor: t.accent,
-                            opacity: isPlaying ? 0.9 : 0.35,
-                          },
-                        ]}
-                      />
-                    ))}
+                <Pressable
+                  onPress={() => {
+                    haptics.tick();
+                    onClose();
+                  }}
+                  style={({ pressed }) => [
+                    styles.iconCircle,
+                    { backgroundColor: theme.card },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  accessibilityLabel="Close Zen Focus mode"
+                >
+                  <Minimize2 size={17} color="#e2e8f0" />
+                </Pressable>
+              </View>
+            </Animated.View>
+
+            {/* Pure AOD Centerpiece (shifts cleanly into upper window while customizing) */}
+            <Animated.View
+              pointerEvents="box-none"
+              style={[
+                styles.centerStage,
+                customizeOpen && styles.centerStageCustomizing,
+                { transform: [{ translateX: shiftX }, { translateY: shiftY }] },
+              ]}
+            >
+              {(aod.showSceneName || showingTimer) && (
+                <Animated.View style={[styles.aodHeaderRow, { opacity: aodMetaOpacity }]}>
+                  {showingTimer && activeTimerKind === 'pomodoro' ? (
+                    pomoPhase === 'work' ? (
+                      <Timer size={12} color={primaryAccent} />
+                    ) : (
+                      <Coffee size={12} color={primaryAccent} />
+                    )
+                  ) : showingTimer && activeTimerKind === 'sleep' ? (
+                    <Moon size={12} color={primaryAccent} />
+                  ) : null}
+                  <AppText variant="eyebrow" weight="bold" color="#a1a1aa" style={styles.aodLabel}>
+                    {showingTimer
+                      ? activeTimerKind === 'pomodoro'
+                        ? pomoPhase === 'work'
+                          ? 'FOCUS'
+                          : 'BREAK'
+                        : 'SLEEP'
+                      : aod.styleId === 'cyber_matrix'
+                      ? `[ ${sceneLabel.toUpperCase()} ]`
+                      : sceneLabel.toUpperCase()}
+                  </AppText>
+                </Animated.View>
+              )}
+
+              <Pressable onPress={cycleDisplayMode} style={styles.clockPressable}>
+                <Animated.View style={{ opacity: aodClockOpacity }}>
+                  <AodClockFace
+                    aod={aod}
+                    hh={hh}
+                    mm={mm}
+                    ss={ss}
+                    meridiem={meridiem}
+                    showingTimer={showingTimer}
+                    timerFormatted={timerFormatted}
+                    timerProgress={timerProgress}
+                    primaryAccent={primaryAccent}
+                    clockColor={clockColor}
+                    isPlaying={isPlaying}
+                    isWide={isWide || isLandscape}
+                  />
+                </Animated.View>
+              </Pressable>
+
+              {aod.styleId === 'classic_serif' && (
+                <Animated.View
+                  style={[
+                    styles.styleDivider,
+                    {
+                      opacity: aodMetaOpacity,
+                      backgroundColor: 'rgba(255,255,255,0.2)',
+                    },
+                  ]}
+                />
+              )}
+
+              <Animated.View style={[styles.metaWrap, { opacity: aodMetaOpacity }]}>
+                {showingTimer ? (
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        {
+                          width: `${timerProgress * 100}%`,
+                          backgroundColor: primaryAccent,
+                        },
+                      ]}
+                    />
                   </View>
+                ) : aod.showDate ? (
+                  <AppText variant="body" weight="medium" color="#a1a1aa" style={styles.dateLine}>
+                    {aod.styleId === 'cyber_matrix'
+                      ? `// ${formatDateLine(now).toUpperCase()}`
+                      : formatDateLine(now)}
+                  </AppText>
+                ) : null}
+
+                {!isPlaying && !customizeOpen && (
+                  <AppText
+                    variant="caption"
+                    weight="medium"
+                    color="#52525b"
+                    style={styles.pausedTag}
+                  >
+                    Paused
+                  </AppText>
+                )}
+              </Animated.View>
+            </Animated.View>
+
+            {/* Bottom Controls (wake-on-tap only) */}
+            <Animated.View
+              style={[
+                styles.bottomControls,
+                isLandscape && styles.bottomControlsLandscape,
+                { opacity: controlsOpacity },
+              ]}
+              pointerEvents={isAwake && !customizeOpen ? 'box-none' : 'none'}
+            >
+              <View style={styles.actionRow}>
+                <Pressable
+                  onPress={() => {
+                    haptics.light();
+                    togglePlay();
+                    scheduleAutoDim();
+                  }}
+                  style={({ pressed }) => [
+                    styles.playOrb,
+                    isLandscape && styles.playOrbCompact,
+                    { backgroundColor: primaryAccent },
+                    pressed && { transform: [{ scale: 0.93 }] },
+                  ]}
+                  accessibilityLabel={isPlaying ? 'Pause soundscape' : 'Play soundscape'}
+                >
+                  {isPlaying ? (
+                    <Pause size={isLandscape ? 19 : 22} color="#0D0D0F" fill="#0D0D0F" />
+                  ) : (
+                    <Play
+                      size={isLandscape ? 19 : 22}
+                      color="#0D0D0F"
+                      fill="#0D0D0F"
+                      style={{ marginLeft: 2 }}
+                    />
+                  )}
+                </Pressable>
+
+                {showingTimer && activeTimerKind === 'pomodoro' && (
+                  <Pressable
+                    onPress={() => {
+                      haptics.tick();
+                      togglePomo();
+                      scheduleAutoDim();
+                    }}
+                    style={[styles.pomoTogglePill, { backgroundColor: theme.card }]}
+                  >
+                    <Timer size={13} color={primaryAccent} />
+                    <AppText variant="caption" weight="bold" color="#cbd5e1">
+                      {pomoRunning ? 'Pause Timer' : 'Resume Timer'}
+                    </AppText>
+                  </Pressable>
                 )}
               </View>
-            </View>
-          </View>
 
-          {/* Bottom Minimal Controls */}
-          <View style={[styles.bottomControls, minimalUi && styles.controlsDimmed]}>
-            <View style={styles.playCluster}>
-              <Animated.View
-                pointerEvents="none"
+              <View
                 style={[
-                  styles.playHalo,
-                  {
-                    backgroundColor: `${primaryAccent}28`,
-                    transform: [
-                      {
-                        scale: breatheAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [1, 1.26],
-                        }),
-                      },
-                    ],
-                    opacity: isPlaying ? 1 : 0,
-                  },
+                  styles.volumeDock,
+                  isLandscape && styles.volumeDockLandscape,
+                  { backgroundColor: theme.card },
                 ]}
-              />
-              <Pressable
-                onPress={() => {
-                  haptics.light();
-                  togglePlay();
-                }}
-                style={({ pressed }) => [
-                  styles.playOrb,
-                  { backgroundColor: primaryAccent },
-                  pressed && { transform: [{ scale: 0.93 }] },
-                ]}
-                accessibilityLabel={isPlaying ? 'Pause soundscape' : 'Play soundscape'}
               >
-                {isPlaying ? (
-                  <Pause size={26} color="#0D0D0F" fill="#0D0D0F" />
-                ) : (
-                  <Play size={26} color="#0D0D0F" fill="#0D0D0F" style={{ marginLeft: 3 }} />
-                )}
-              </Pressable>
-            </View>
-
-            {showingTimer && activeTimerKind === 'pomodoro' && !minimalUi && (
-              <Pressable
-                onPress={() => {
-                  haptics.tick();
-                  togglePomo();
-                }}
-                style={[styles.pomoTogglePill, { backgroundColor: theme.card }]}
-              >
-                <Timer size={13} color={primaryAccent} />
-                <AppText variant="caption" weight="bold" color="#cbd5e1">
-                  {pomoRunning ? 'Pause Pomodoro' : 'Resume Pomodoro'}
-                </AppText>
-              </Pressable>
-            )}
-
-            {!minimalUi && (
-              <View style={[styles.volumeDock, { backgroundColor: theme.card }]}>
                 <Pressable
                   onPress={() => {
                     haptics.tick();
                     setMasterVolume(masterVol === 0 ? 0.85 : 0);
+                    scheduleAutoDim();
                   }}
                   hitSlop={8}
                 >
@@ -869,8 +697,11 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
                   <TactileFader
                     value={masterVol}
                     accent={primaryAccent}
-                    height={26}
-                    onChange={setMasterVolume}
+                    height={24}
+                    onChange={(v) => {
+                      setMasterVolume(v);
+                      scheduleAutoDim();
+                    }}
                     accessibilityLabel="Master volume"
                   />
                 </View>
@@ -878,9 +709,27 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
                   {Math.round(masterVol * 100)}%
                 </AppText>
               </View>
-            )}
+            </Animated.View>
           </View>
         </View>
+
+        {/* Inline Pro Unlock Notice */}
+        {unlockNotice && (
+          <View style={[styles.unlockToast, { top: Math.max(insets.top, 20) + 8 }]}>
+            <Crown size={14} color="#FACC15" />
+            <AppText variant="caption" weight="bold" color="#ffffff">
+              Unlock Pro AODs with a Supporter Code in Settings
+            </AppText>
+          </View>
+        )}
+
+        {/* Live AOD Customizer Sheet (rendered in-place over the live AOD) */}
+        <AodCustomizerModal
+          visible={customizeOpen}
+          asOverlay
+          onClose={closeCustomizer}
+          onRequestUnlock={handleProUnlockNotice}
+        />
       </View>
     </Modal>
   );
@@ -889,217 +738,170 @@ export function ZenFocusModal({ visible, onClose }: ZenFocusModalProps) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    backgroundColor: '#000000',
     overflow: 'hidden',
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  starfield: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
+  stageContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   inner: {
     flex: 1,
     width: '100%',
     maxWidth: 640,
-    paddingHorizontal: 22,
     justifyContent: 'space-between',
+  },
+  innerLandscape: {
+    maxWidth: 820,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    minHeight: 40,
     zIndex: 10,
   },
-  statusBadge: {
+  topBtns: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 99,
-    borderWidth: 1,
+    gap: 8,
   },
-  statusDot: { width: 6, height: 6, borderRadius: 99 },
-  statusText: {
-    fontSize: 10,
-    letterSpacing: 1.2,
-  },
-  topBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconCircle: {
     width: 40,
     height: 40,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  // Center Stage + Locked Astrolabe
   centerStage: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 10,
   },
-  astrolabeStage: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'visible',
+  centerStageCustomizing: {
+    justifyContent: 'flex-start',
+    paddingTop: 12,
   },
-  rippleRing: {
-    borderWidth: 1.25,
-  },
-  orbitRing: {
-    borderWidth: 1,
-  },
-  satelliteDot: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  satelliteSmall: {
-    position: 'absolute',
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  clockOverlayContent: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 12,
-    width: '100%',
-    zIndex: 4,
-  },
-  sceneIdentity: {
+  aodHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 6,
+  },
+  aodLabel: {
+    fontSize: 11,
+    letterSpacing: 2.2,
   },
   clockPressable: {
     alignItems: 'center',
   },
-  heroClock: {
-    fontSize: 74,
-    letterSpacing: -3.5,
-  },
-  heroClockWide: {
-    fontSize: 96,
-    letterSpacing: -4,
-  },
-  timerMetaWrap: {
-    width: '100%',
-    maxWidth: 260,
-    alignItems: 'center',
-    gap: 10,
-  },
-  progressTrack: {
-    width: '100%',
-    height: 5,
+  styleDivider: {
+    width: 64,
+    height: 2,
     borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    overflow: 'hidden',
+    marginVertical: 2,
   },
-  progressFill: { height: '100%', borderRadius: 99 },
-  clockMetaWrap: {
+  metaWrap: {
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    width: '100%',
+    maxWidth: 190,
+    marginTop: 2,
   },
   dateLine: {
     fontSize: 14,
+    letterSpacing: 0.4,
   },
-  subCaption: {
-    textAlign: 'center',
-  },
-  switchHintPill: {
-    marginTop: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  switchHintText: {
+  pausedTag: {
     fontSize: 11,
+    letterSpacing: 1,
   },
-  spectrumBar: {
-    marginTop: 6,
+  progressTrack: {
     width: '100%',
-    maxWidth: 200,
-    height: 5,
+    height: 2.5,
     borderRadius: 99,
-    flexDirection: 'row',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     overflow: 'hidden',
-    gap: 3,
-    backgroundColor: 'rgba(255,255,255,0.06)',
   },
-  spectrumSeg: { height: '100%', borderRadius: 99 },
-
-  // Bottom Controls
+  progressFill: {
+    height: '100%',
+    borderRadius: 99,
+  },
   bottomControls: {
     alignItems: 'center',
-    gap: 18,
+    gap: 14,
     zIndex: 10,
   },
-  controlsDimmed: {
-    opacity: 0.3,
-  },
-  playCluster: {
-    width: 86,
-    height: 86,
-    alignItems: 'center',
+  bottomControlsLandscape: {
+    flexDirection: 'row',
     justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
   },
-  playHalo: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 86,
-    height: 86,
-    borderRadius: 43,
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   playOrb: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 10,
+  },
+  playOrbCompact: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
   },
   pomoTogglePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: 99,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
   volumeDock: {
     width: '100%',
-    maxWidth: 380,
+    maxWidth: 360,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: 99,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
+  },
+  volumeDockLandscape: {
+    flex: 1,
+    maxWidth: 320,
   },
   volPct: {
     fontSize: 12,
     width: 36,
     textAlign: 'right',
+  },
+  unlockToast: {
+    position: 'absolute',
+    zIndex: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 99,
+    backgroundColor: '#18181b',
+    borderWidth: 1,
+    borderColor: 'rgba(250,204,21,0.45)',
   },
 });

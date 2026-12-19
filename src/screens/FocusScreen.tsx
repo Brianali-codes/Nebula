@@ -35,10 +35,10 @@ import { POMO_PRESETS, useMixer, type PomoPreset } from '../context/MixerContext
 import { AppText } from '../components/AppText';
 import { haptics } from '../utils/haptics';
 
-const BREAK_OPTIONS: { id: BreakBehavior; label: string; hint: string }[] = [
-  { id: 'duck', label: 'Duck 25%', hint: 'Softens mix' },
-  { id: 'pause', label: 'Auto-Pause', hint: 'Silence break' },
-  { id: 'keep', label: 'Keep Full', hint: 'Unchanged' },
+const BREAK_OPTIONS: { id: BreakBehavior; label: string }[] = [
+  { id: 'duck', label: 'Duck 25%' },
+  { id: 'pause', label: 'Pause' },
+  { id: 'keep', label: 'Keep Full' },
 ];
 
 const SLEEP_DURATIONS = [15, 30, 45, 60, 90];
@@ -84,7 +84,7 @@ function RadialTimerDial({
 }: {
   progress: number;
   accent: string;
-  eyebrowText: string;
+  eyebrowText: string | null;
   timeText: string;
   subText: string;
   isRunning: boolean;
@@ -260,14 +260,16 @@ function RadialTimerDial({
           pressed && !isDragging && { transform: [{ scale: 0.97 }] },
         ]}
       >
-        <AppText
-          variant="eyebrow"
-          weight="extraBold"
-          color={isDragging ? accent : '#71717a'}
-          style={styles.dialModeCap}
-        >
-          {eyebrowText}
-        </AppText>
+        {eyebrowText && (
+          <AppText
+            variant="eyebrow"
+            weight="extraBold"
+            color={isDragging ? accent : '#71717a'}
+            style={styles.dialModeCap}
+          >
+            {eyebrowText}
+          </AppText>
+        )}
         <AppText variant="display" weight="bold" color="#ffffff" style={styles.dialClock}>
           {timeText}
         </AppText>
@@ -377,7 +379,7 @@ export function FocusScreen() {
     const breakMin = Math.max(1, Math.round(clamped / 5));
     const custom: PomoPreset = {
       id: `custom-${clamped}`,
-      label: `Custom ${clamped} / ${breakMin}`,
+      label: `${clamped} / ${breakMin}`,
       workMin: clamped,
       breakMin,
     };
@@ -432,11 +434,7 @@ export function FocusScreen() {
       : sleepProgress;
 
   const dialEyebrow =
-    activeDraft !== null
-      ? 'SET DURATION'
-      : isTimerActive
-      ? 'ACTIVE'
-      : 'DRAG RING';
+    activeDraft !== null ? 'SET' : isTimerActive ? 'LIVE' : null;
 
   const dialTimeText =
     activeDraft !== null
@@ -450,13 +448,13 @@ export function FocusScreen() {
   const dialSubText =
     activeDraft !== null
       ? mode === 'pomodoro'
-        ? `${activeDraft}m focus · ${Math.max(1, Math.round(activeDraft / 5))}m break`
+        ? `${activeDraft}m / ${Math.max(1, Math.round(activeDraft / 5))}m`
         : `Until ${formatEndClock(activeDraft)}`
       : mode === 'pomodoro'
-      ? pomoPreset.label
+      ? `${pomoPreset.workMin}m / ${pomoPreset.breakMin}m`
       : sleepSecondsLeft !== null
-      ? 'Shutting off'
-      : 'Tap orb to start';
+      ? `Until ${formatEndClock(Math.ceil(sleepSecondsLeft / 60))}`
+      : `Until ${formatEndClock(preferredSleepMin)}`;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -479,10 +477,10 @@ export function FocusScreen() {
         showsVerticalScrollIndicator={false}
         scrollEnabled={!isDraggingDial}
       >
-        {/* Top Row: Eyebrow + Capsule Switcher */}
+        {/* Top Row: Clean Heading + Capsule Switcher */}
         <View style={styles.topRow}>
-          <AppText variant="eyebrow" color="#71717a" style={styles.eyebrow}>
-            {mode === 'pomodoro' ? 'FOCUS DIAL' : 'SLEEP DIAL'}
+          <AppText variant="h1" color="#ffffff">
+            {mode === 'pomodoro' ? 'Focus' : 'Sleep'}
           </AppText>
 
           <View style={[styles.modeSwitch, { backgroundColor: theme.card }]}>
@@ -562,16 +560,16 @@ export function FocusScreen() {
               >
                 {mode === 'pomodoro'
                   ? pomoPhase === 'work'
-                    ? 'DEEP FOCUS'
-                    : 'SHORT BREAK'
-                  : 'SLEEP FADE'}
+                    ? 'FOCUS'
+                    : 'BREAK'
+                  : 'SLEEP'}
               </AppText>
             </View>
 
             <AppText variant="caption" weight="semiBold" color="#71717a">
               {mode === 'pomodoro'
-                ? `${completedSessions} cycles`
-                : `${prefs.fadeOutSec}s fade-out`}
+                ? `${completedSessions} done`
+                : `${prefs.fadeOutSec}s fade`}
             </AppText>
           </View>
 
@@ -662,7 +660,7 @@ export function FocusScreen() {
               {sleepSecondsLeft !== null ? (
                 <Pressable onPress={cancelSleepTimer} style={styles.cancelSleepPill}>
                   <AppText variant="body" weight="bold" color="#fda4af">
-                    Cancel Timer
+                    Cancel
                   </AppText>
                 </Pressable>
               ) : (
@@ -713,8 +711,8 @@ export function FocusScreen() {
                 {activePreset
                   ? activePreset.name
                   : activeTracks.length > 0
-                  ? `${activeTracks.length} layers active`
-                  : 'No layers active'}
+                  ? `${activeTracks.length} sounds`
+                  : 'No sounds'}
               </AppText>
             </View>
 
@@ -739,7 +737,7 @@ export function FocusScreen() {
                 color={isPlaying ? dominantAccent : '#71717a'}
                 style={styles.microText}
               >
-                {isPlaying ? 'Playing' : 'Muted'}
+                {isPlaying ? 'Playing' : 'Paused'}
               </AppText>
             </Pressable>
           </View>
@@ -756,7 +754,7 @@ export function FocusScreen() {
               ]}
             >
               <AppText variant="eyebrow" color="#71717a">
-                INTERVAL CADENCE
+                CADENCE
               </AppText>
               <View style={styles.stackOptions}>
                 {POMO_PRESETS.map((p) => {
@@ -786,7 +784,7 @@ export function FocusScreen() {
                         color="#71717a"
                         style={styles.microText}
                       >
-                        {p.workMin}m · {p.breakMin}m
+                        {p.workMin}/{p.breakMin}m
                       </AppText>
                     </Pressable>
                   );
@@ -804,7 +802,7 @@ export function FocusScreen() {
               <AppText variant="eyebrow" color="#71717a">
                 BREAK AUDIO
               </AppText>
-              <View style={styles.stackOptions}>
+              <View style={styles.fadeRow}>
                 {BREAK_OPTIONS.map((opt) => {
                   const selected = prefs.breakBehavior === opt.id;
                   return (
@@ -812,7 +810,7 @@ export function FocusScreen() {
                       key={opt.id}
                       onPress={() => updatePrefs({ breakBehavior: opt.id })}
                       style={[
-                        styles.optionTile,
+                        styles.fadeTile,
                         selected && {
                           backgroundColor: `${stageAccent}1A`,
                           borderColor: `${stageAccent}66`,
@@ -820,19 +818,11 @@ export function FocusScreen() {
                       ]}
                     >
                       <AppText
-                        variant="body"
+                        variant="caption"
                         weight="bold"
                         color={selected ? '#ffffff' : '#e4e4e7'}
                       >
                         {opt.label}
-                      </AppText>
-                      <AppText
-                        variant="caption"
-                        weight="semiBold"
-                        color="#71717a"
-                        style={styles.microText}
-                      >
-                        {opt.hint}
                       </AppText>
                     </Pressable>
                   );
@@ -844,7 +834,7 @@ export function FocusScreen() {
           <View style={styles.sleepModules}>
             <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
               <AppText variant="eyebrow" color="#71717a">
-                QUICK PRESETS
+                PRESETS
               </AppText>
               <View style={styles.durationGrid}>
                 {SLEEP_DURATIONS.map((mins) => (
@@ -882,7 +872,7 @@ export function FocusScreen() {
 
             <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
               <AppText variant="eyebrow" color="#71717a">
-                FADE-OUT CURVE
+                FADE OUT
               </AppText>
               <View style={styles.fadeRow}>
                 {([5, 10, 30] as const).map((sec) => {
@@ -906,14 +896,6 @@ export function FocusScreen() {
                       >
                         {sec}s
                       </AppText>
-                      <AppText
-                        variant="caption"
-                        weight="semiBold"
-                        color="#71717a"
-                        style={styles.microText}
-                      >
-                        {sec === 5 ? 'Quick' : sec === 10 ? 'Gentle' : 'Gradual'}
-                      </AppText>
                     </Pressable>
                   );
                 })}
@@ -922,7 +904,7 @@ export function FocusScreen() {
           </View>
         )}
 
-        {/* ASMR Pack Quick Layers (Horizontal Rail — locked until Supporter Pack unlocked) */}
+        {/* ASMR Pack Quick Layers */}
         <View
           style={[
             styles.bentoCard,
@@ -940,7 +922,7 @@ export function FocusScreen() {
                 <Lock size={13} color="#FACC15" />
               )}
               <AppText variant="eyebrow" color={isSupporter ? '#71717a' : '#FACC15'}>
-                ASMR PACK ({asmrTracks.length})
+                ASMR PACK
               </AppText>
             </View>
 
@@ -953,7 +935,7 @@ export function FocusScreen() {
                 style={styles.asmrUnlockPill}
               >
                 <AppText variant="caption" weight="extraBold" color="#0D0D0F" style={{ fontSize: 10 }}>
-                  Unlock in Settings
+                  Unlock
                 </AppText>
               </Pressable>
             )}
@@ -1026,7 +1008,7 @@ export function FocusScreen() {
         {/* Recommended Scenes Rail */}
         <View style={styles.pairingSection}>
           <AppText variant="eyebrow" color="#71717a">
-            {mode === 'pomodoro' ? 'PAIR WITH FOCUS SCENES' : 'PAIR WITH SLEEP SCENES'}
+            SCENES
           </AppText>
           <ScrollView
             horizontal
@@ -1100,9 +1082,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-  },
-  eyebrow: {
-    letterSpacing: 1.5,
   },
   microText: {
     fontSize: 11,
@@ -1315,7 +1294,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.04)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
-    gap: 2,
   },
 
   // ASMR Pack Bento Card

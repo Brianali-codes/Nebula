@@ -35,6 +35,7 @@ import {
   RotateCcw,
   Share2,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Timer,
   Trash2,
@@ -45,6 +46,8 @@ import {
 } from 'lucide-react-native';
 import { TRACKS } from '../audio/mixerEngine';
 import {
+  AOD_STYLES,
+  DEFAULT_AOD_CONFIG,
   DEFAULT_PREFS,
   FONTS,
   THEMES,
@@ -54,6 +57,7 @@ import {
   type ThemePalette,
 } from '../constants/mixerData';
 import { POMO_PRESETS, useMixer } from '../context/MixerContext';
+import { ZenFocusModal } from '../components/ZenFocusModal';
 import { AppText } from '../components/AppText';
 import { haptics } from '../utils/haptics';
 
@@ -66,7 +70,7 @@ const TIP_TIERS: {
   sub: string;
 }[] = [
   { id: 'espresso', price: '$2', label: 'Espresso', sub: 'Quick boost' },
-  { id: 'latte', price: '$5', label: 'Latte', sub: 'Most popular' },
+  { id: 'latte', price: '$5', label: 'Latte', sub: 'Popular' },
   { id: 'studio', price: '$10', label: 'Studio Fuel', sub: 'New sounds' },
 ];
 
@@ -166,29 +170,25 @@ export function SettingsScreen() {
   const [notifGranted, setNotifGranted] = useState(Platform.OS !== 'android');
   const [selectedTip, setSelectedTip] = useState<SupporterTier>('latte');
 
-  // Supporter Code state
   const [codeDraft, setCodeDraft] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
 
   // Modals
   const [themeGalleryOpen, setThemeGalleryOpen] = useState(false);
+  const [zenAodStudioOpen, setZenAodStudioOpen] = useState(false);
   const [sceneModalOpen, setSceneModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
 
-  // Backup vault state
   const [backupText, setBackupText] = useState('');
   const [backupStatus, setBackupStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
-
-  // Toast banner for actions
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     setNameDraft(prefs.name);
   }, [prefs.name]);
 
-  // Single pulsing top-right orb (matches Mixer & Onboarding)
   const orbPulseAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const useNative = Platform.OS !== 'web';
@@ -221,6 +221,13 @@ export function SettingsScreen() {
   const activeTierObj = TIP_TIERS.find((t) => t.id === selectedTip) ?? TIP_TIERS[1];
 
   const asmrCount = useMemo(() => TRACKS.filter((t) => t.category === 'asmr').length, []);
+  const proAodCount = useMemo(() => AOD_STYLES.filter((s) => s.supporterOnly).length, []);
+  const activeAodStyle = useMemo(
+    () =>
+      AOD_STYLES.find((s) => s.id === (prefs.aod?.styleId ?? DEFAULT_AOD_CONFIG.styleId)) ??
+      AOD_STYLES[0],
+    [prefs.aod?.styleId]
+  );
 
   const standardThemes = useMemo(
     () => (Object.values(THEMES) as ThemePalette[]).filter((t) => !t.supporterOnly),
@@ -250,7 +257,7 @@ export function SettingsScreen() {
       const supported = await Linking.canOpenURL(SUPPORT_URL);
       if (supported) {
         await Linking.openURL(SUPPORT_URL);
-        showToast('After tipping on Ko-fi, paste the Supporter Code from your thank-you message below.');
+        showToast('Paste your Ko-fi Supporter Code below to unlock.');
       } else {
         showToast('Could not open support link.');
       }
@@ -263,7 +270,7 @@ export function SettingsScreen() {
     const matchedTier = validateSupporterCode(codeDraft);
     if (!matchedTier) {
       haptics.tick();
-      setCodeError('Invalid code. Check the thank-you message from your Ko-fi tip.');
+      setCodeError('Invalid code. Check your Ko-fi thank-you message.');
       return;
     }
 
@@ -271,9 +278,7 @@ export function SettingsScreen() {
     setCodeError(null);
     setCodeDraft('');
     await updatePrefs({ supporterTier: matchedTier });
-    showToast(
-      `Supporter unlocked! All ${supporterThemes.length} themes + ${asmrCount}-track ASMR Pack are now yours.`
-    );
+    showToast('Supporter unlocked! Themes, ASMR Pack & Pro AODs are active.');
   };
 
   const handleShareApp = async () => {
@@ -302,7 +307,7 @@ export function SettingsScreen() {
         showToast(granted ? 'Notifications enabled.' : 'Notification permission denied.');
       } else {
         setNotifGranted(true);
-        showToast('Notifications are enabled.');
+        showToast('Notifications enabled.');
       }
     } catch {
       setNotifGranted(false);
@@ -318,7 +323,7 @@ export function SettingsScreen() {
         hasOnboarded: true,
         supporterTier: prefs.supporterTier,
       });
-      showToast('Preferences restored to defaults.');
+      showToast('Preferences restored.');
     };
 
     if (Platform.OS === 'web') {
@@ -328,7 +333,7 @@ export function SettingsScreen() {
 
     Alert.alert(
       'Reset Preferences?',
-      'This restores theme, audio, and timer settings to defaults. Your custom scenes, supporter status, and insights stay intact.',
+      'Restores theme, AOD, audio, and timer defaults. Custom scenes and supporter status stay intact.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Reset', style: 'destructive', onPress: run },
@@ -340,7 +345,7 @@ export function SettingsScreen() {
     const run = async () => {
       haptics.medium();
       await resetInsights();
-      showToast('Insights and streak data cleared.');
+      showToast('Insights cleared.');
     };
 
     if (Platform.OS === 'web') {
@@ -349,8 +354,8 @@ export function SettingsScreen() {
     }
 
     Alert.alert(
-      'Clear Insights Data?',
-      'This permanently clears your streak, listening history, and sleep ratings.',
+      'Clear Insights?',
+      'Permanently clears your streak, listening history, and sleep ratings.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Clear', style: 'destructive', onPress: run },
@@ -418,13 +423,11 @@ export function SettingsScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Standard Settings Header + Optional Supporter Badge */}
+        {/* Header */}
         <View style={styles.headerRow}>
-          <View style={styles.header}>
-            <AppText variant="h1" color="#ffffff">
-              Settings
-            </AppText>
-          </View>
+          <AppText variant="h1" color="#ffffff">
+            Settings
+          </AppText>
 
           {isSupporter && (
             <View style={styles.supporterBadge}>
@@ -453,12 +456,12 @@ export function SettingsScreen() {
           </View>
         )}
 
-        {/* SECTION 1: APPEARANCE & PROFILE */}
+        {/* SECTION 1: APPEARANCE */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionLabelRow}>
             <Palette size={13} color={theme.accent} />
             <AppText variant="eyebrow" color="#71717a">
-              APPEARANCE & PROFILE
+              APPEARANCE
             </AppText>
           </View>
 
@@ -468,14 +471,14 @@ export function SettingsScreen() {
               <View style={styles.inlineLabel}>
                 <User size={13} color="#a1a1aa" />
                 <AppText variant="caption" weight="semiBold" color="#d4d4d8">
-                  Greeting Name (Optional)
+                  Greeting Name
                 </AppText>
               </View>
               <View style={styles.inputRow}>
                 <TextInput
                   value={nameDraft}
                   onChangeText={setNameDraft}
-                  placeholder="Enter your name..."
+                  placeholder="Your name..."
                   placeholderTextColor="#52525b"
                   style={styles.input}
                   returnKeyType="done"
@@ -512,10 +515,10 @@ export function SettingsScreen() {
 
             <View style={styles.divider} />
 
-            {/* Free Standard Themes */}
+            {/* Standard Themes */}
             <View style={styles.fieldGroup}>
               <AppText variant="caption" weight="semiBold" color="#d4d4d8">
-                Color Theme
+                Theme
               </AppText>
               <View style={styles.themeGrid}>
                 {standardThemes.map((t) => {
@@ -552,7 +555,7 @@ export function SettingsScreen() {
                 })}
               </View>
 
-              {/* Supporter Theme Collection Trigger (11 Themes) */}
+              {/* Supporter Theme Collection */}
               <Pressable
                 onPress={() => {
                   haptics.tick();
@@ -592,14 +595,14 @@ export function SettingsScreen() {
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <AppText variant="body" weight="bold" color="#ffffff">
-                      Supporter Collection ({supporterThemes.length})
+                      Supporter Themes ({supporterThemes.length})
                     </AppText>
                     <AppText variant="caption" color="#a1a1aa" numberOfLines={1}>
                       {activeSupporterTheme
-                        ? `Active: ${activeSupporterTheme.label}`
+                        ? activeSupporterTheme.label
                         : isSupporter
-                        ? 'All 11 exclusive palettes unlocked'
-                        : 'Preview 11 exclusive dark palettes'}
+                        ? 'All unlocked'
+                        : 'Preview palettes'}
                     </AppText>
                   </View>
                 </View>
@@ -617,15 +620,39 @@ export function SettingsScreen() {
                 </View>
               </Pressable>
             </View>
+
+            <View style={styles.divider} />
+
+            {/* Launch Live Zen AOD Customizer */}
+            <Pressable
+              onPress={() => {
+                haptics.light();
+                setZenAodStudioOpen(true);
+              }}
+              style={styles.navRow}
+            >
+              <View style={[styles.iconBox, { backgroundColor: `${dominantAccent}1A` }]}>
+                <Smartphone size={15} color={dominantAccent} />
+              </View>
+              <View style={styles.rowText}>
+                <AppText variant="body" weight="bold" color="#f4f4f5">
+                  Zen AOD Screen
+                </AppText>
+                <AppText variant="caption" color="#a1a1aa" numberOfLines={1}>
+                  {activeAodStyle.name} · Live Studio
+                </AppText>
+              </View>
+              <ChevronRight size={16} color="#71717a" />
+            </Pressable>
           </View>
         </View>
 
-        {/* SECTION 2: AUDIO & PLAYBACK */}
+        {/* SECTION 2: AUDIO */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionLabelRow}>
             <Headphones size={13} color={dominantAccent} />
             <AppText variant="eyebrow" color="#71717a">
-              AUDIO & PLAYBACK
+              AUDIO
             </AppText>
           </View>
 
@@ -636,7 +663,7 @@ export function SettingsScreen() {
                   Mix with other apps
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  Play ambient layers underneath music, videos, or podcasts.
+                  Play underneath music & videos
                 </AppText>
               </View>
               <StudioToggle
@@ -651,7 +678,6 @@ export function SettingsScreen() {
 
             <View style={styles.divider} />
 
-            {/* Master Volume Quick Calibration */}
             <View style={styles.fieldGroup}>
               <View style={styles.rowBetween}>
                 <View style={styles.inlineLabel}>
@@ -697,7 +723,6 @@ export function SettingsScreen() {
 
             <View style={styles.divider} />
 
-            {/* Startup Scene Picker Trigger */}
             <Pressable
               onPress={() => {
                 haptics.tick();
@@ -719,7 +744,6 @@ export function SettingsScreen() {
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
 
-            {/* Android Notifications Permission */}
             {Platform.OS === 'android' && (
               <>
                 <View style={styles.divider} />
@@ -729,10 +753,10 @@ export function SettingsScreen() {
                   </View>
                   <View style={styles.rowText}>
                     <AppText variant="body" weight="bold" color="#f4f4f5">
-                      Media & Timer Notifications
+                      Notifications
                     </AppText>
                     <AppText variant="caption" color="#a1a1aa">
-                      Lock-screen playback controls on Android 13+
+                      Lock-screen playback controls
                     </AppText>
                   </View>
                   <Pressable
@@ -764,19 +788,19 @@ export function SettingsScreen() {
           </View>
         </View>
 
-        {/* SECTION 3: TIMERS & FOCUS */}
+        {/* SECTION 3: TIMERS */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionLabelRow}>
             <Timer size={13} color="#34d399" />
             <AppText variant="eyebrow" color="#71717a">
-              TIMERS & FOCUS
+              TIMERS
             </AppText>
           </View>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <View style={styles.fieldGroup}>
               <AppText variant="body" weight="bold" color="#f4f4f5">
-                Focus Interval Cadence
+                Focus Cadence
               </AppText>
               <View style={styles.segmentedRow}>
                 {POMO_PRESETS.map((preset) => {
@@ -813,7 +837,7 @@ export function SettingsScreen() {
 
             <View style={styles.fieldGroup}>
               <AppText variant="body" weight="bold" color="#f4f4f5">
-                Break Audio Behavior
+                Break Audio
               </AppText>
               <View style={styles.segmentedRow}>
                 {BREAK_OPTIONS.map((opt) => {
@@ -852,7 +876,7 @@ export function SettingsScreen() {
               <View style={styles.inlineLabel}>
                 <Moon size={13} color="#a78bfa" />
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Sleep Timer Fade-Out
+                  Sleep Fade-Out
                 </AppText>
               </View>
               <View style={styles.segmentedRow}>
@@ -888,12 +912,12 @@ export function SettingsScreen() {
           </View>
         </View>
 
-        {/* SECTION 4: VOLUNTARY TIP JAR & CODE REDEMPTION */}
+        {/* SECTION 4: SUPPORT */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionLabelRow}>
             <Heart size={13} color="#fb7185" />
             <AppText variant="eyebrow" color="#71717a">
-              SUPPORT NEBULA
+              SUPPORT
             </AppText>
           </View>
 
@@ -925,17 +949,16 @@ export function SettingsScreen() {
               </View>
               <View style={{ flex: 1, gap: 3 }}>
                 <AppText variant="h3" color="#ffffff">
-                  {isSupporter ? 'Thank You for Supporting!' : 'Keep Nebula Indie & Ad-Free'}
+                  {isSupporter ? 'Supporter Unlocked' : 'Support Nebula'}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa" style={{ lineHeight: 17 }}>
                   {isSupporter
-                    ? `All ${supporterThemes.length} exclusive themes, the ${asmrCount}-track ASMR Pack, and your Supporter badge are unlocked.`
-                    : `Every core feature stays free. Leave a voluntary tip on Ko-fi to get a Supporter Code and unlock ${supporterThemes.length} exclusive themes + the ${asmrCount}-track ASMR Pack.`}
+                    ? `${supporterThemes.length} themes, ${asmrCount} ASMR tracks & ${proAodCount} Pro AODs unlocked.`
+                    : `Tip on Ko-fi to unlock ${supporterThemes.length} themes, ${asmrCount} ASMR tracks & ${proAodCount} Pro AODs.`}
                 </AppText>
               </View>
             </View>
 
-            {/* 3-Tier Tip Selector */}
             <View style={styles.tierRow}>
               {TIP_TIERS.map((tier) => {
                 const selected = selectedTip === tier.id;
@@ -984,7 +1007,6 @@ export function SettingsScreen() {
               })}
             </View>
 
-            {/* Primary Tip CTA */}
             <Pressable
               onPress={handleOpenTipPage}
               style={({ pressed }) => [
@@ -996,13 +1018,12 @@ export function SettingsScreen() {
               <Coffee size={16} color="#0D0D0F" strokeWidth={2.4} />
               <AppText variant="body" weight="extraBold" color="#0D0D0F">
                 {isSupporter
-                  ? `Leave Another ${activeTierObj.price} Tip`
+                  ? `Leave ${activeTierObj.price} Tip`
                   : `Support on Ko-fi · ${activeTierObj.price}`}
               </AppText>
               <ExternalLink size={14} color="#0D0D0F" strokeWidth={2.4} />
             </Pressable>
 
-            {/* Supporter Code Redemption Box */}
             {!isSupporter && (
               <>
                 <View style={styles.divider} />
@@ -1010,7 +1031,7 @@ export function SettingsScreen() {
                   <View style={styles.inlineLabel}>
                     <KeyRound size={13} color={theme.accent} />
                     <AppText variant="caption" weight="semiBold" color="#d4d4d8">
-                      Have a Supporter Code?
+                      Supporter Code
                     </AppText>
                   </View>
                   <View style={styles.inputRow}>
@@ -1020,7 +1041,7 @@ export function SettingsScreen() {
                         setCodeDraft(txt);
                         if (codeError) setCodeError(null);
                       }}
-                      placeholder="Enter your Ko-fi supporter code"
+                      placeholder="Enter Ko-fi code"
                       placeholderTextColor="#52525b"
                       autoCapitalize="characters"
                       autoCorrect={false}
@@ -1060,30 +1081,24 @@ export function SettingsScreen() {
 
             <View style={styles.divider} />
 
-            {/* Free Word-of-Mouth Share */}
             <Pressable onPress={handleShareApp} style={styles.navRow}>
               <View style={[styles.iconBox, { backgroundColor: 'rgba(251,113,133,0.14)' }]}>
                 <Share2 size={15} color="#fb7185" />
               </View>
-              <View style={styles.rowText}>
-                <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Share Nebula with a Friend
-                </AppText>
-                <AppText variant="caption" color="#a1a1aa">
-                  Free way to support an indie project
-                </AppText>
-              </View>
+              <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
+                Share Nebula
+              </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
           </View>
         </View>
 
-        {/* SECTION 5: DATA & STORAGE */}
+        {/* SECTION 5: DATA */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionLabelRow}>
             <Database size={13} color="#38bdf8" />
             <AppText variant="eyebrow" color="#71717a">
-              DATA & STORAGE
+              DATA
             </AppText>
           </View>
 
@@ -1101,11 +1116,10 @@ export function SettingsScreen() {
               </View>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Backup & Restore Scenes
+                  Backup & Restore
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  {customPresets.length} custom scene{customPresets.length === 1 ? '' : 's'} · JSON
-                  export/import
+                  {customPresets.length} custom scene{customPresets.length === 1 ? '' : 's'}
                 </AppText>
               </View>
               <ChevronRight size={16} color="#71717a" />
@@ -1119,10 +1133,10 @@ export function SettingsScreen() {
               </View>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Clear Insights & Streak
+                  Clear Insights
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  {insights.currentStreak}d streak · {insights.totalHoursListened}h listened
+                  {insights.currentStreak}d streak · {insights.totalHoursListened}h
                 </AppText>
               </View>
               <ChevronRight size={16} color="#71717a" />
@@ -1134,25 +1148,20 @@ export function SettingsScreen() {
               <View style={[styles.iconBox, { backgroundColor: 'rgba(255,255,255,0.07)' }]}>
                 <RotateCcw size={15} color="#d4d4d8" />
               </View>
-              <View style={styles.rowText}>
-                <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Reset Default Preferences
-                </AppText>
-                <AppText variant="caption" color="#a1a1aa">
-                  Restore theme, fade-out, and audio defaults
-                </AppText>
-              </View>
+              <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
+                Reset Preferences
+              </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
           </View>
         </View>
 
-        {/* SECTION 6: ABOUT & LEGAL */}
+        {/* SECTION 6: ABOUT */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionLabelRow}>
             <ShieldCheck size={13} color="#34d399" />
             <AppText variant="eyebrow" color="#71717a">
-              ABOUT & LEGAL
+              ABOUT
             </AppText>
           </View>
 
@@ -1212,12 +1221,18 @@ export function SettingsScreen() {
         </View>
 
         <AppText variant="caption" color="#52525b" style={styles.footerVersion}>
-          Nebula v1.0.0 · 100% Local & Offline ·{' '}
-          {Platform.OS === 'web' ? 'WebAudio Engine' : 'Native Audio Engine'}
+          Nebula v1.0.0 · 100% Offline
         </AppText>
       </ScrollView>
 
-      {/* Supporter Theme Gallery Modal (11 Exclusive Themes) */}
+      {/* Launches real full-screen AOD with live Customizer sheet open */}
+      <ZenFocusModal
+        visible={zenAodStudioOpen}
+        initialCustomize
+        onClose={() => setZenAodStudioOpen(false)}
+      />
+
+      {/* Supporter Theme Gallery Modal */}
       <Modal
         visible={themeGalleryOpen}
         animationType="slide"
@@ -1241,12 +1256,6 @@ export function SettingsScreen() {
               </Pressable>
             </View>
 
-            <AppText variant="caption" color="#a1a1aa" style={{ lineHeight: 18 }}>
-              {isSupporter
-                ? 'Tap any palette below to apply it instantly.'
-                : 'Preview all 11 exclusive palettes. Leave a tip on Ko-fi and redeem your Supporter Code in Settings to unlock them.'}
-            </AppText>
-
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.galleryGrid}
@@ -1260,7 +1269,7 @@ export function SettingsScreen() {
                       if (!isSupporter) {
                         haptics.tick();
                         setThemeGalleryOpen(false);
-                        showToast('Redeem a Ko-fi Supporter Code below to unlock all 11 themes.');
+                        showToast('Redeem a Ko-fi Supporter Code below to unlock.');
                         return;
                       }
                       haptics.tick();
@@ -1386,17 +1395,12 @@ export function SettingsScreen() {
           <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
               <AppText variant="h2" color="#ffffff">
-                Scene Backup (JSON)
+                Scene Backup
               </AppText>
               <Pressable onPress={() => setBackupModalOpen(false)} style={styles.modalCloseBtn}>
                 <X size={18} color="#e4e4e7" />
               </Pressable>
             </View>
-
-            <AppText variant="caption" color="#a1a1aa" style={{ lineHeight: 18 }}>
-              Export your custom scenes as plain JSON to back them up offline, or paste a JSON
-              array below to restore.
-            </AppText>
 
             <View style={styles.backupActions}>
               <Pressable onPress={handleExport} style={styles.vaultActionBtn}>
@@ -1441,7 +1445,7 @@ export function SettingsScreen() {
             <TextInput
               value={backupText}
               onChangeText={setBackupText}
-              placeholder="Exported JSON appears here, or paste JSON array to import..."
+              placeholder="Exported JSON appears here, or paste JSON to import..."
               placeholderTextColor="#52525b"
               multiline
               textAlignVertical="top"
@@ -1530,12 +1534,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  header: {
-    gap: 2,
-  },
-  eyebrow: {
-    letterSpacing: 1.5,
-  },
   supporterBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1557,7 +1555,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
 
-  // Sections & Cards
   sectionWrap: {
     gap: 9,
   },
@@ -1614,7 +1611,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  // Inputs
   inputRow: {
     flexDirection: 'row',
     gap: 8,
@@ -1639,7 +1635,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
 
-  // Theme Swatches & Collection Trigger
   themeGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1694,7 +1689,6 @@ const styles = StyleSheet.create({
     borderColor: '#161619',
   },
 
-  // Switch & Segmented Chips
   toggleTrack: {
     width: 46,
     height: 28,
@@ -1728,7 +1722,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
 
-  // Support / Tip Jar
   supportHeroRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -1770,7 +1763,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 
-  // Modals
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',
