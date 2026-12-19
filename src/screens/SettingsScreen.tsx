@@ -22,25 +22,18 @@ import {
   Coffee,
   Copy,
   Crown,
-  Database,
   Download,
   ExternalLink,
   FileText,
-  Headphones,
-  Heart,
   KeyRound,
   Lock,
   Moon,
-  Palette,
   RotateCcw,
   Share2,
-  ShieldCheck,
   Smartphone,
   Sparkles,
-  Timer,
   Trash2,
   Upload,
-  User,
   Volume2,
   X,
 } from 'lucide-react-native';
@@ -88,7 +81,7 @@ const PRIVACY_POLICY_TEXT = `Last updated: December 2026
 Nebula runs entirely on your device. We do not collect, transmit, store, or sell any personal data, usage analytics, crash telemetry, or audio recordings.
 
 2. Local Storage
-Your display name, theme preference, custom sound mixes, insights, and timer settings are stored strictly on your device via local storage. Uninstalling the app permanently deletes this data.
+Your theme preference, custom sound mixes, insights, and timer settings are stored strictly on your device via local storage. Uninstalling the app permanently deletes this data.
 
 3. Permissions
 - Notifications (Optional, Android 13+): Used solely to display media playback controls on your lock screen and alert you when a focus or sleep timer finishes.
@@ -165,8 +158,6 @@ export function SettingsScreen() {
     resetInsights,
   } = useMixer();
 
-  const [nameDraft, setNameDraft] = useState(prefs.name);
-  const [nameSaved, setNameSaved] = useState(false);
   const [notifGranted, setNotifGranted] = useState(Platform.OS !== 'android');
   const [selectedTip, setSelectedTip] = useState<SupporterTier>('latte');
 
@@ -184,10 +175,6 @@ export function SettingsScreen() {
   const [backupStatus, setBackupStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-
-  useEffect(() => {
-    setNameDraft(prefs.name);
-  }, [prefs.name]);
 
   const orbPulseAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -243,13 +230,6 @@ export function SettingsScreen() {
     () => allPresets.find((p) => p.id === prefs.startupPresetId) ?? allPresets[0],
     [allPresets, prefs.startupPresetId]
   );
-
-  const saveName = async () => {
-    haptics.light();
-    await updatePrefs({ name: nameDraft.trim() });
-    setNameSaved(true);
-    setTimeout(() => setNameSaved(false), 1600);
-  };
 
   const handleOpenTipPage = async () => {
     haptics.light();
@@ -319,7 +299,6 @@ export function SettingsScreen() {
       haptics.medium();
       await updatePrefs({
         ...DEFAULT_PREFS,
-        name: prefs.name,
         hasOnboarded: true,
         supporterTier: prefs.supporterTier,
       });
@@ -391,8 +370,6 @@ export function SettingsScreen() {
     if (result.ok) setBackupText('');
   };
 
-  const nameChanged = nameDraft.trim() !== prefs.name;
-
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
       {/* Single Pulsing Top-Right Ambient Orb */}
@@ -458,63 +435,11 @@ export function SettingsScreen() {
 
         {/* SECTION 1: APPEARANCE */}
         <View style={styles.sectionWrap}>
-          <View style={styles.sectionLabelRow}>
-            <Palette size={13} color={theme.accent} />
-            <AppText variant="eyebrow" color="#71717a">
-              APPEARANCE
-            </AppText>
-          </View>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            APPEARANCE
+          </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-            {/* Display Name */}
-            <View style={styles.fieldGroup}>
-              <View style={styles.inlineLabel}>
-                <User size={13} color="#a1a1aa" />
-                <AppText variant="caption" weight="semiBold" color="#d4d4d8">
-                  Greeting Name
-                </AppText>
-              </View>
-              <View style={styles.inputRow}>
-                <TextInput
-                  value={nameDraft}
-                  onChangeText={setNameDraft}
-                  placeholder="Your name..."
-                  placeholderTextColor="#52525b"
-                  style={styles.input}
-                  returnKeyType="done"
-                  onSubmitEditing={saveName}
-                />
-                <Pressable
-                  onPress={saveName}
-                  style={[
-                    styles.saveBtn,
-                    {
-                      backgroundColor: nameSaved
-                        ? '#34d399'
-                        : nameChanged
-                        ? theme.accent
-                        : 'rgba(255,255,255,0.08)',
-                    },
-                  ]}
-                >
-                  <Check
-                    size={15}
-                    color={nameSaved || nameChanged ? '#0D0D0F' : '#a1a1aa'}
-                    strokeWidth={2.5}
-                  />
-                  <AppText
-                    variant="caption"
-                    weight="bold"
-                    color={nameSaved || nameChanged ? '#0D0D0F' : '#d4d4d8'}
-                  >
-                    {nameSaved ? 'Saved' : 'Save'}
-                  </AppText>
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={styles.divider} />
-
             {/* Standard Themes */}
             <View style={styles.fieldGroup}>
               <AppText variant="caption" weight="semiBold" color="#d4d4d8">
@@ -649,12 +574,9 @@ export function SettingsScreen() {
 
         {/* SECTION 2: AUDIO */}
         <View style={styles.sectionWrap}>
-          <View style={styles.sectionLabelRow}>
-            <Headphones size={13} color={dominantAccent} />
-            <AppText variant="eyebrow" color="#71717a">
-              AUDIO
-            </AppText>
-          </View>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            AUDIO
+          </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <View style={styles.rowItem}>
@@ -790,12 +712,9 @@ export function SettingsScreen() {
 
         {/* SECTION 3: TIMERS */}
         <View style={styles.sectionWrap}>
-          <View style={styles.sectionLabelRow}>
-            <Timer size={13} color="#34d399" />
-            <AppText variant="eyebrow" color="#71717a">
-              TIMERS
-            </AppText>
-          </View>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            TIMERS
+          </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <View style={styles.fieldGroup}>
@@ -914,12 +833,9 @@ export function SettingsScreen() {
 
         {/* SECTION 4: SUPPORT */}
         <View style={styles.sectionWrap}>
-          <View style={styles.sectionLabelRow}>
-            <Heart size={13} color="#fb7185" />
-            <AppText variant="eyebrow" color="#71717a">
-              SUPPORT
-            </AppText>
-          </View>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            SUPPORT
+          </AppText>
 
           <View
             style={[
@@ -1095,12 +1011,9 @@ export function SettingsScreen() {
 
         {/* SECTION 5: DATA */}
         <View style={styles.sectionWrap}>
-          <View style={styles.sectionLabelRow}>
-            <Database size={13} color="#38bdf8" />
-            <AppText variant="eyebrow" color="#71717a">
-              DATA
-            </AppText>
-          </View>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            DATA
+          </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <Pressable
@@ -1158,12 +1071,9 @@ export function SettingsScreen() {
 
         {/* SECTION 6: ABOUT */}
         <View style={styles.sectionWrap}>
-          <View style={styles.sectionLabelRow}>
-            <ShieldCheck size={13} color="#34d399" />
-            <AppText variant="eyebrow" color="#71717a">
-              ABOUT
-            </AppText>
-          </View>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            ABOUT
+          </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <Pressable
@@ -1221,7 +1131,7 @@ export function SettingsScreen() {
         </View>
 
         <AppText variant="caption" color="#52525b" style={styles.footerVersion}>
-          Nebula v1.0.0 · 100% Offline
+          Nebula v1.0.0 
         </AppText>
       </ScrollView>
 
@@ -1558,10 +1468,7 @@ const styles = StyleSheet.create({
   sectionWrap: {
     gap: 9,
   },
-  sectionLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
+  sectionLabel: {
     paddingHorizontal: 4,
   },
   bentoCard: {

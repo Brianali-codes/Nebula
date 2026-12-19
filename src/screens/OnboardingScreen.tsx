@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -8,38 +8,63 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   ArrowRight,
-  BarChart3,
-  Bell,
   Check,
   ChevronRight,
   FileText,
-  Headphones,
-  Palette,
-  ShieldCheck,
-  Sparkles,
+  Lock,
   X,
 } from 'lucide-react-native';
-import { TRACKS } from '../audio/mixerEngine';
+import { TRACKS, type TrackId } from '../audio/mixerEngine';
 import {
   BUILT_IN_PRESETS,
-  FONTS,
-  getGreeting,
+  renderTrackIcon,
   THEMES,
   type ThemePalette,
 } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
-import { NebulaLogo } from '../components/NebulaLogo';
+import { EqualizerBars, TactileFader } from '../components/TactileFader';
 import { AppText } from '../components/AppText';
 import { haptics } from '../utils/haptics';
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 3;
+const CARD_HEIGHT = 148;
+const CARD_GAP = 12;
+
+interface MockEffectTile {
+  id: TrackId;
+  name: string;
+  volume: number;
+  accent: string;
+  locked?: boolean;
+}
+
+const LEFT_EFFECT_TILES: MockEffectTile[] = [
+  { id: 'rain', name: 'Rain', volume: 0.68, accent: '#38bdf8' },
+  { id: 'brown', name: 'Brown Noise', volume: 0.54, accent: '#F5A665' },
+  { id: 'forest_stream', name: 'Stream', volume: 0.46, accent: '#34d399' },
+  { id: 'asmr_keyboard', name: 'Mechanical Keys', volume: 0, accent: '#facc15', locked: true },
+  { id: 'fireplace', name: 'Fireplace', volume: 0.72, accent: '#fb923c' },
+  { id: 'cafe', name: 'Coffee Shop', volume: 0, accent: '#e4e4e7' },
+];
+
+const RIGHT_EFFECT_TILES: MockEffectTile[] = [
+  { id: 'thunder', name: 'Thunder', volume: 0.35, accent: '#a78bfa' },
+  { id: 'vinyl', name: 'Vinyl Crackle', volume: 0.42, accent: '#F472B6' },
+  { id: 'ocean_waves', name: 'Ocean Waves', volume: 0.64, accent: '#22d3ee' },
+  { id: 'train', name: 'Night Train', volume: 0, accent: '#94a3b8' },
+  { id: 'asmr_purr', name: 'Cat Purr', volume: 0, accent: '#facc15', locked: true },
+  { id: 'wind_chimes', name: 'Wind Chimes', volume: 0.3, accent: '#34d399' },
+];
+
+const CYCLE_HEIGHT = LEFT_EFFECT_TILES.length * (CARD_HEIGHT + CARD_GAP);
+const NOOP = () => {};
 
 const PRIVACY_POLICY_TEXT = `Last updated: December 2026
 
@@ -47,7 +72,7 @@ const PRIVACY_POLICY_TEXT = `Last updated: December 2026
 Nebula runs entirely on your device. We do not collect, transmit, store, or sell any personal data, usage analytics, crash telemetry, or audio recordings.
 
 2. Local Storage
-Your display name, theme preference, custom sound mixes, insights, and timer settings are stored strictly on your device via local storage. Uninstalling the app permanently deletes this data.
+Your theme preference, custom sound mixes, insights, and timer settings are stored strictly on your device via local storage. Uninstalling the app permanently deletes this data.
 
 3. Permissions
 - Notifications (Optional, Android 13+): Used solely to display media playback controls on your lock screen and alert you when a focus or sleep timer finishes.
@@ -70,73 +95,271 @@ Nebula is provided "as is" without warranties of any kind. We are not liable for
 4. Open & Personal Use
 Custom soundscape presets you export as JSON belong to you and may be backed up or shared freely.`;
 
+/** 1:1 non-interactive clone of MixerScreen's BentoSoundTile */
+function MockBentoSoundTile({
+  tile,
+  cardBg,
+  width,
+}: {
+  tile: MockEffectTile;
+  cardBg: string;
+  width: number;
+}) {
+  const locked = Boolean(tile.locked);
+  const active = !locked && tile.volume > 0.01;
+
+  return (
+    <View
+      style={[
+        styles.bentoCard,
+        {
+          width,
+          height: CARD_HEIGHT,
+          backgroundColor: cardBg,
+          borderColor: locked
+            ? 'rgba(250,204,21,0.18)'
+            : active
+            ? `${tile.accent}44`
+            : 'rgba(255,255,255,0.06)',
+          opacity: locked ? 0.78 : 1,
+        },
+      ]}
+    >
+      {active && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.bentoGlowFill,
+            {
+              width: `${Math.round(tile.volume * 100)}%`,
+              backgroundColor: `${tile.accent}0E`,
+            },
+          ]}
+        />
+      )}
+
+      <View style={styles.bentoTapArea}>
+        <View style={styles.bentoTop}>
+          <View
+            style={[
+              styles.circularIconBadge,
+              {
+                backgroundColor: locked
+                  ? 'rgba(250,204,21,0.1)'
+                  : active
+                  ? `${tile.accent}24`
+                  : 'rgba(255,255,255,0.05)',
+                borderColor: locked
+                  ? 'rgba(250,204,21,0.28)'
+                  : active
+                  ? `${tile.accent}55`
+                  : 'rgba(255,255,255,0.07)',
+              },
+            ]}
+          >
+            {renderTrackIcon(tile.id, locked ? '#a1a1aa' : active ? tile.accent : '#71717a', 18)}
+          </View>
+
+          {locked ? (
+            <View style={styles.lockPill}>
+              <Lock size={10} color="#FACC15" />
+              <AppText variant="eyebrow" weight="extraBold" color="#FACC15" style={styles.lockCap}>
+                ASMR
+              </AppText>
+            </View>
+          ) : (
+            <View style={styles.bentoPctCluster}>
+              {active && <EqualizerBars active color={tile.accent} />}
+              <AppText
+                variant="numeric"
+                color={active ? '#ffffff' : '#52525b'}
+                style={styles.bentoPct}
+              >
+                {active ? `${Math.round(tile.volume * 100)}%` : 'OFF'}
+              </AppText>
+            </View>
+          )}
+        </View>
+
+        <AppText variant="h3" color={active ? '#f4f4f5' : '#a1a1aa'} numberOfLines={1}>
+          {tile.name}
+        </AppText>
+      </View>
+
+      {locked ? (
+        <View style={styles.lockedBar}>
+          <Lock size={11} color="#FACC15" />
+          <AppText variant="caption" weight="bold" color="#FACC15" style={{ fontSize: 10 }}>
+            Supporter
+          </AppText>
+        </View>
+      ) : (
+        <TactileFader
+          value={tile.volume}
+          accent={tile.accent}
+          height={28}
+          onChange={NOOP}
+        />
+      )}
+    </View>
+  );
+}
+
+function EffectsSquircleMockup({
+  bgColor,
+  cardBg,
+  accent,
+  tileWidth,
+}: {
+  bgColor: string;
+  cardBg: string;
+  accent: string;
+  tileWidth: number;
+}) {
+  const leftDownAnim = useRef(new Animated.Value(0)).current;
+  const rightUpAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const useNative = Platform.OS !== 'web';
+    leftDownAnim.setValue(0);
+    rightUpAnim.setValue(0);
+
+    // Seamless infinite downward scroll (left column)
+    const downLoop = Animated.loop(
+      Animated.timing(leftDownAnim, {
+        toValue: 1,
+        duration: 24000,
+        easing: Easing.linear,
+        useNativeDriver: useNative,
+      })
+    );
+
+    // Seamless infinite upward scroll (right column)
+    const upLoop = Animated.loop(
+      Animated.timing(rightUpAnim, {
+        toValue: 1,
+        duration: 24000,
+        easing: Easing.linear,
+        useNativeDriver: useNative,
+      })
+    );
+
+    downLoop.start();
+    upLoop.start();
+    return () => {
+      downLoop.stop();
+      upLoop.stop();
+    };
+  }, [leftDownAnim, rightUpAnim]);
+
+  const leftLoopTiles = useMemo(() => [...LEFT_EFFECT_TILES, ...LEFT_EFFECT_TILES], []);
+  const rightLoopTiles = useMemo(() => [...RIGHT_EFFECT_TILES, ...RIGHT_EFFECT_TILES], []);
+
+  return (
+    <View pointerEvents="none" style={styles.squircleOuter}>
+      <View
+        style={[
+          styles.squircleFrame,
+          {
+            backgroundColor: bgColor,
+            borderColor: `${accent}33`,
+          },
+        ]}
+      >
+        <View style={styles.slantBoard}>
+          {/* Left column: endless DOWN */}
+          <Animated.View
+            style={[
+              styles.slantCol,
+              {
+                transform: [
+                  {
+                    translateY: leftDownAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-CYCLE_HEIGHT, 0],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            {leftLoopTiles.map((tile, idx) => (
+              <View key={`l-${tile.id}-${idx}`} style={{ marginBottom: CARD_GAP }}>
+                <MockBentoSoundTile tile={tile} cardBg={cardBg} width={tileWidth} />
+              </View>
+            ))}
+          </Animated.View>
+
+          {/* Right column: endless UP */}
+          <Animated.View
+            style={[
+              styles.slantCol,
+              {
+                transform: [
+                  {
+                    translateY: rightUpAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, -CYCLE_HEIGHT],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            {rightLoopTiles.map((tile, idx) => (
+              <View key={`r-${tile.id}-${idx}`} style={{ marginBottom: CARD_GAP }}>
+                <MockBentoSoundTile tile={tile} cardBg={cardBg} width={tileWidth} />
+              </View>
+            ))}
+          </Animated.View>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function OnboardingScreen() {
+  const { width } = useWindowDimensions();
   const { prefs, theme, dominantAccent, updatePrefs, applyMix } = useMixer();
 
   const [step, setStep] = useState(0);
-  const [nameDraft, setNameDraft] = useState(prefs.name);
   const [notifGranted, setNotifGranted] = useState(Platform.OS !== 'android');
   const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
 
-  // Single top-right pulsing orb + hero logo halo
-  const orbPulseAnim = useRef(new Animated.Value(0)).current;
-  const heroPulseAnim = useRef(new Animated.Value(0)).current;
-
-  // Smooth step entrance animation
+  const pulseAnim = useRef(new Animated.Value(0)).current;
   const stepFade = useRef(new Animated.Value(1)).current;
   const stepSlide = useRef(new Animated.Value(0)).current;
 
+  const innerWidth = Math.min(width, 560) - 48;
+  const bentoTileWidth = Math.max(142, Math.floor((innerWidth - CARD_GAP) / 2));
+
   useEffect(() => {
     const useNative = Platform.OS !== 'web';
-
-    const orbLoop = Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(orbPulseAnim, {
+        Animated.timing(pulseAnim, {
           toValue: 1,
-          duration: 3200,
+          duration: 3400,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: useNative,
         }),
-        Animated.timing(orbPulseAnim, {
+        Animated.timing(pulseAnim, {
           toValue: 0,
-          duration: 3200,
+          duration: 3400,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: useNative,
         }),
       ])
     );
-
-    const heroLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(heroPulseAnim, {
-          toValue: 1,
-          duration: 3000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
-        }),
-        Animated.timing(heroPulseAnim, {
-          toValue: 0,
-          duration: 3000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
-        }),
-      ])
-    );
-
-    orbLoop.start();
-    heroLoop.start();
-
-    return () => {
-      orbLoop.stop();
-      heroLoop.stop();
-    };
-  }, [orbPulseAnim, heroPulseAnim]);
+    loop.start();
+    return () => loop.stop();
+  }, [pulseAnim]);
 
   useEffect(() => {
     const useNative = Platform.OS !== 'web';
     stepFade.setValue(0);
-    stepSlide.setValue(14);
+    stepSlide.setValue(16);
     Animated.parallel([
       Animated.timing(stepFade, {
         toValue: 1,
@@ -173,14 +396,9 @@ export function OnboardingScreen() {
     }
   };
 
-  const handleNext = async () => {
+  const handleNext = () => {
     haptics.light();
-    if (step === 1 && nameDraft.trim() !== prefs.name) {
-      await updatePrefs({ name: nameDraft.trim() });
-    }
-    if (step < TOTAL_STEPS - 1) {
-      setStep((s) => s + 1);
-    }
+    if (step < TOTAL_STEPS - 1) setStep((s) => s + 1);
   };
 
   const handleBack = () => {
@@ -191,33 +409,34 @@ export function OnboardingScreen() {
   const handleFinish = async () => {
     if (!acceptedLegal) return;
     haptics.medium();
-    await updatePrefs({
-      name: nameDraft.trim(),
-      hasOnboarded: true,
-    });
+    await updatePrefs({ hasOnboarded: true });
   };
 
+  const activeAccent = step === 1 ? dominantAccent : theme.accent;
   const canContinue = step < TOTAL_STEPS - 1 ? true : acceptedLegal;
-  const orbColor = step === 2 ? dominantAccent : theme.accent;
+  const standardThemes = useMemo(
+    () => (Object.values(THEMES) as ThemePalette[]).filter((t) => !t.supporterOnly),
+    []
+  );
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
-      {/* Single Pulsing Top-Right Ambient Orb */}
+      {/* Ambient Atmospheric Glow */}
       <Animated.View
         pointerEvents="none"
         style={[
-          styles.topRightOrb,
+          styles.ambientGlow,
           {
-            backgroundColor: orbColor,
-            opacity: orbPulseAnim.interpolate({
+            backgroundColor: activeAccent,
+            opacity: pulseAnim.interpolate({
               inputRange: [0, 1],
-              outputRange: [0.11, 0.24],
+              outputRange: [0.09, 0.2],
             }),
             transform: [
               {
-                scale: orbPulseAnim.interpolate({
+                scale: pulseAnim.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [0.94, 1.14],
+                  outputRange: [0.95, 1.12],
                 }),
               },
             ],
@@ -225,20 +444,9 @@ export function OnboardingScreen() {
         ]}
       />
 
-      {/* Top Progress Bar */}
-      <View style={styles.header}>
-        <View style={styles.headerTopRow}>
-          <AppText variant="eyebrow" color="#71717a" style={styles.eyebrow}>
-            NEBULA SETUP
-          </AppText>
-          <View style={[styles.stepPill, { backgroundColor: theme.card }]}>
-            <AppText variant="numeric" color={theme.accent} style={styles.stepPillText}>
-              {step + 1} / {TOTAL_STEPS}
-            </AppText>
-          </View>
-        </View>
-
-        <View style={styles.stepDots}>
+      {/* Minimal 3-Segment Progress Bars */}
+      <View style={styles.topBar}>
+        <View style={styles.progressTrackRow}>
           {Array.from({ length: TOTAL_STEPS }).map((_, idx) => {
             const active = idx === step;
             const done = idx < step;
@@ -246,12 +454,12 @@ export function OnboardingScreen() {
               <View
                 key={idx}
                 style={[
-                  styles.stepBar,
+                  styles.progressSegment,
                   {
                     backgroundColor:
-                      active || done ? theme.accent : 'rgba(255,255,255,0.1)',
-                    opacity: done ? 0.65 : 1,
-                    flex: active ? 2.2 : 1,
+                      active || done ? activeAccent : 'rgba(255,255,255,0.12)',
+                    opacity: done ? 0.5 : 1,
+                    flex: active ? 2 : 1,
                   },
                 ]}
               />
@@ -260,179 +468,70 @@ export function OnboardingScreen() {
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Animated.View
-          style={[
-            styles.stepBlock,
-            {
-              opacity: stepFade,
-              transform: [{ translateY: stepSlide }],
-            },
-          ]}
+      {/* STEP 0: Text on top + Squircle-clipped endless slanted Mixer cards on bottom */}
+      {step === 0 ? (
+        <View style={styles.stepZeroLayout}>
+          <Animated.View
+            style={[
+              styles.introHeader,
+              {
+                opacity: stepFade,
+                transform: [{ translateY: stepSlide }],
+              },
+            ]}
+          >
+            <AppText variant="eyebrow" color={activeAccent} style={styles.introEyebrow}>
+              NEBULA
+            </AppText>
+            <AppText variant="display" color="#ffffff" style={styles.introHeadline}>
+              Design your{'\n'}quiet.
+            </AppText>
+            <AppText variant="body" color="#a1a1aa" style={styles.introSub}>
+              Blend gapless rain, noise, and lo-fi layers into your own ambient
+              soundscape—with Pomodoro focus dials, gentle sleep fade-outs, and a
+              dimmed OLED Always-On Display. Completely offline, with zero ads or tracking.
+            </AppText>
+          </Animated.View>
+
+          <EffectsSquircleMockup
+            bgColor={theme.bg}
+            cardBg={theme.card}
+            accent={activeAccent}
+            tileWidth={bentoTileWidth}
+          />
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
         >
-          {/* STEP 0: WELCOME */}
-          {step === 0 && (
-            <>
-              <View style={styles.heroCenter}>
-                <View style={styles.heroOrbWrap}>
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      styles.heroHalo,
-                      {
-                        backgroundColor: theme.accent,
-                        opacity: heroPulseAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.16, 0.34],
-                        }),
-                        transform: [
-                          {
-                            scale: heroPulseAnim.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [0.96, 1.14],
-                            }),
-                          },
-                        ],
-                      },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.heroOrbCore,
-                      {
-                        backgroundColor: theme.card,
-                        borderColor: `${theme.accent}55`,
-                      },
-                    ]}
-                  >
-                    <NebulaLogo size={54} primary={theme.accent} secondary="#38bdf8" />
-                  </View>
-                </View>
-
-                <View style={styles.heroTitleGroup}>
-                  <View style={[styles.badgePill, { backgroundColor: `${theme.accent}1C` }]}>
-                    <Sparkles size={11} color={theme.accent} />
-                    <AppText variant="eyebrow" color={theme.accent} style={styles.badgeText}>
-                      AMBIENT FOCUS STUDIO
-                    </AppText>
-                  </View>
-                  <AppText variant="h1" color="#ffffff" style={styles.centerText}>
-                    Welcome to Nebula
+          <Animated.View
+            style={[
+              styles.stage,
+              {
+                opacity: stepFade,
+                transform: [{ translateY: stepSlide }],
+              },
+            ]}
+          >
+            {/* STEP 1: TUNE YOUR SPACE */}
+            {step === 1 && (
+              <View style={styles.sectionStack}>
+                <View style={styles.editorialHeader}>
+                  <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
+                    Tune your space.
                   </AppText>
-                  <AppText
-                    variant="body"
-                    color="#a1a1aa"
-                    style={[styles.subtitle, styles.centerText]}
-                  >
-                    Layer rain, thunder, brown noise, and lo-fi textures into your ideal
-                    soundscape—completely offline.
+                  <AppText variant="body" color="#a1a1aa">
+                    Pick a palette and a starting scene.
                   </AppText>
                 </View>
-              </View>
 
-              <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-                <View style={styles.featureRow}>
-                  <View style={[styles.iconBadge, { backgroundColor: `${theme.accent}1A` }]}>
-                    <Headphones size={17} color={theme.accent} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <AppText variant="h3" color="#f4f4f5">
-                      Gapless 8-Track Mixing
-                    </AppText>
-                    <AppText variant="caption" color="#a1a1aa">
-                      Blend bundled audio layers with smooth crossfades, even under other apps.
-                    </AppText>
-                  </View>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.featureRow}>
-                  <View style={[styles.iconBadge, { backgroundColor: 'rgba(167,139,250,0.16)' }]}>
-                    <BarChart3 size={17} color="#a78bfa" />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <AppText variant="h3" color="#f4f4f5">
-                      Focus, Sleep & Insights
-                    </AppText>
-                    <AppText variant="caption" color="#a1a1aa">
-                      Built-in Pomodoro dial, sleep fade-out timer, streaks, and sleep check-ins.
-                    </AppText>
-                  </View>
-                </View>
-
-                <View style={styles.divider} />
-
-                <View style={styles.featureRow}>
-                  <View style={[styles.iconBadge, { backgroundColor: 'rgba(52,211,153,0.16)' }]}>
-                    <ShieldCheck size={17} color="#34d399" />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <AppText variant="h3" color="#f4f4f5">
-                      100% Local & Private
-                    </AppText>
-                    <AppText variant="caption" color="#a1a1aa">
-                      No accounts, no ads, no tracking—everything stays on your device.
-                    </AppText>
-                  </View>
-                </View>
-              </View>
-            </>
-          )}
-
-          {/* STEP 1: PERSONALIZE NAME & THEME */}
-          {step === 1 && (
-            <>
-              <View style={styles.titleGroup}>
-                <View style={styles.eyebrowRow}>
-                  <Palette size={14} color={theme.accent} />
-                  <AppText variant="eyebrow" color={theme.accent}>
-                    PERSONALIZE
-                  </AppText>
-                </View>
-                <AppText variant="h1" color="#ffffff">
-                  Make it yours
-                </AppText>
-                <AppText variant="body" color="#a1a1aa" style={styles.subtitle}>
-                  Add an optional name for your greeting and choose your dark atmosphere.
-                </AppText>
-              </View>
-
-              <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-                <View style={styles.cardHeaderRow}>
+                <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
-                    DISPLAY NAME (OPTIONAL)
+                    PALETTE
                   </AppText>
-                  <View style={[styles.previewPill, { backgroundColor: `${theme.accent}1A` }]}>
-                    <AppText variant="caption" weight="semiBold" color={theme.accent}>
-                      {getGreeting()}
-                      {nameDraft.trim() ? `, ${nameDraft.trim()}` : ''}
-                    </AppText>
-                  </View>
-                </View>
-
-                <TextInput
-                  value={nameDraft}
-                  onChangeText={setNameDraft}
-                  placeholder="e.g. Alex"
-                  placeholderTextColor="#52525b"
-                  style={styles.input}
-                  returnKeyType="done"
-                />
-              </View>
-
-              <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-                <AppText variant="eyebrow" color="#71717a">
-                  ATMOSPHERE THEME
-                </AppText>
-                <View style={styles.themeGrid}>
-                  {(Object.values(THEMES) as ThemePalette[])
-                    .filter((t) => !t.supporterOnly)
-                    .map((t) => {
+                  <View style={styles.swatchRow}>
+                    {standardThemes.map((t) => {
                       const selected = t.id === prefs.theme;
                       return (
                         <Pressable
@@ -442,293 +541,282 @@ export function OnboardingScreen() {
                             updatePrefs({ theme: t.id });
                           }}
                           style={({ pressed }) => [
-                            styles.themeCard,
+                            styles.swatchItem,
                             {
-                              backgroundColor: t.bg,
-                              borderColor: selected ? t.accent : 'rgba(255,255,255,0.08)',
+                              backgroundColor: theme.card,
+                              borderColor: selected ? t.accent : 'rgba(255,255,255,0.07)',
+                            },
+                            pressed && { transform: [{ scale: 0.96 }] },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.swatchCircle,
+                              { backgroundColor: t.accent },
+                            ]}
+                          >
+                            {selected && <Check size={12} color="#0D0D0F" strokeWidth={3} />}
+                          </View>
+                          <AppText
+                            variant="caption"
+                            weight="bold"
+                            color={selected ? '#ffffff' : '#a1a1aa'}
+                            numberOfLines={1}
+                          >
+                            {t.label.split(' ')[1] ?? t.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.block}>
+                  <AppText variant="eyebrow" color="#71717a">
+                    STARTING SCENE
+                  </AppText>
+                  <View style={styles.vibeGrid}>
+                    {BUILT_IN_PRESETS.slice(0, 4).map((preset) => {
+                      const selected = prefs.startupPresetId === preset.id;
+                      const layers = TRACKS.filter((t) => (preset.mix[t.id] ?? 0) > 0.05);
+                      return (
+                        <Pressable
+                          key={preset.id}
+                          onPress={() => {
+                            haptics.tick();
+                            updatePrefs({ startupPresetId: preset.id });
+                            applyMix(preset.mix);
+                          }}
+                          style={({ pressed }) => [
+                            styles.vibeCard,
+                            {
+                              backgroundColor: theme.card,
+                              borderColor: selected
+                                ? `${activeAccent}88`
+                                : 'rgba(255,255,255,0.07)',
                             },
                             pressed && { transform: [{ scale: 0.97 }] },
                           ]}
                         >
-                          <View style={[styles.themeMiniSurface, { backgroundColor: t.card }]}>
-                            <View
-                              style={[
-                                styles.themeMiniBar,
-                                { backgroundColor: t.accent, width: '68%' },
-                              ]}
-                            />
-                            <View
-                              style={[
-                                styles.themeMiniBar,
-                                { backgroundColor: 'rgba(255,255,255,0.16)', width: '42%' },
-                              ]}
-                            />
-                          </View>
-                          <View style={styles.themeFooter}>
-                            <View style={[styles.themeDot, { backgroundColor: t.accent }]} />
+                          <View style={styles.vibeTop}>
+                            <AppText
+                              variant="body"
+                              weight="bold"
+                              color={selected ? '#ffffff' : '#e4e4e7'}
+                              numberOfLines={1}
+                            >
+                              {preset.name}
+                            </AppText>
                             <AppText
                               variant="caption"
-                              weight="bold"
-                              color={selected ? '#ffffff' : '#94a3b8'}
-                              style={{ flex: 1 }}
+                              color="#71717a"
+                              style={{ fontSize: 11 }}
+                              numberOfLines={1}
                             >
-                              {t.label}
+                              {preset.tag}
                             </AppText>
-                            {selected && <Check size={12} color={t.accent} strokeWidth={2.8} />}
+                          </View>
+
+                          <View style={styles.vibeSpectrum}>
+                            {layers.map((l) => (
+                              <View
+                                key={l.id}
+                                style={[
+                                  styles.vibeSeg,
+                                  {
+                                    flex: Math.max(0.1, preset.mix[l.id] ?? 0.1),
+                                    backgroundColor: l.accent,
+                                    opacity: selected ? 1 : 0.5,
+                                  },
+                                ]}
+                              />
+                            ))}
                           </View>
                         </Pressable>
                       );
                     })}
-                </View>
-              </View>
-            </>
-          )}
-
-          {/* STEP 2: STARTUP SCENE & PERMISSIONS */}
-          {step === 2 && (
-            <>
-              <View style={styles.titleGroup}>
-                <View style={styles.eyebrowRow}>
-                  <Sparkles size={14} color={theme.accent} />
-                  <AppText variant="eyebrow" color={theme.accent}>
-                    AUDIO & PERMISSIONS
-                  </AppText>
-                </View>
-                <AppText variant="h1" color="#ffffff">
-                  Set your starting vibe
-                </AppText>
-                <AppText variant="body" color="#a1a1aa" style={styles.subtitle}>
-                  Choose what loads on startup and configure optional Android playback controls.
-                </AppText>
-              </View>
-
-              {/* Startup Scene Picker */}
-              <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-                <AppText variant="eyebrow" color="#71717a">
-                  DEFAULT STARTUP SCENE
-                </AppText>
-                <View style={styles.sceneGrid}>
-                  {BUILT_IN_PRESETS.slice(0, 6).map((preset) => {
-                    const selected = prefs.startupPresetId === preset.id;
-                    const dots = TRACKS.filter((t) => (preset.mix[t.id] ?? 0) > 0.05).slice(0, 3);
-                    return (
-                      <Pressable
-                        key={preset.id}
-                        onPress={() => {
-                          haptics.tick();
-                          updatePrefs({ startupPresetId: preset.id });
-                          applyMix(preset.mix);
-                        }}
-                        style={({ pressed }) => [
-                          styles.sceneChip,
-                          selected && {
-                            backgroundColor: `${theme.accent}20`,
-                            borderColor: `${theme.accent}66`,
-                          },
-                          pressed && { transform: [{ scale: 0.97 }] },
-                        ]}
-                      >
-                        <View style={styles.dotRow}>
-                          {dots.map((d) => (
-                            <View
-                              key={d.id}
-                              style={[styles.miniDot, { backgroundColor: d.accent }]}
-                            />
-                          ))}
-                        </View>
-                        <AppText
-                          variant="caption"
-                          weight="semiBold"
-                          color={selected ? '#ffffff' : '#cbd5e1'}
-                        >
-                          {preset.name}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Mix with other apps */}
-              <Pressable
-                onPress={() => {
-                  haptics.tick();
-                  updatePrefs({ mixWithOthers: !prefs.mixWithOthers });
-                }}
-                style={[
-                  styles.bentoCard,
-                  styles.rowCard,
-                  {
-                    backgroundColor: theme.card,
-                    borderColor: prefs.mixWithOthers
-                      ? `${theme.accent}55`
-                      : 'rgba(255,255,255,0.08)',
-                  },
-                ]}
-              >
-                <View style={{ flex: 1, gap: 3 }}>
-                  <AppText variant="h3" color="#f4f4f5">
-                    Mix with other apps
-                  </AppText>
-                  <AppText variant="caption" color="#a1a1aa">
-                    Play ambient layers underneath Spotify, YouTube, or podcasts.
-                  </AppText>
-                </View>
-                <View
-                  style={[
-                    styles.checkCircle,
-                    prefs.mixWithOthers && {
-                      backgroundColor: theme.accent,
-                      borderColor: theme.accent,
-                    },
-                  ]}
-                >
-                  {prefs.mixWithOthers && <Check size={14} color="#06070b" strokeWidth={3} />}
-                </View>
-              </Pressable>
-
-              {/* Android Notifications Permission */}
-              <View style={[styles.bentoCard, styles.rowCard, { backgroundColor: theme.card }]}>
-                <View style={{ flex: 1, gap: 3 }}>
-                  <View style={styles.eyebrowRow}>
-                    <Bell size={13} color={theme.accent} />
-                    <AppText variant="h3" color="#f4f4f5">
-                      Media & Timer Alerts
-                    </AppText>
                   </View>
-                  <AppText variant="caption" color="#a1a1aa">
-                    Optional on Android 13+ for lock-screen play/pause controls.
+                </View>
+              </View>
+            )}
+
+            {/* STEP 2: PLAYBACK & PRIVACY/TERMS */}
+            {step === 2 && (
+              <View style={styles.sectionStack}>
+                <View style={styles.editorialHeader}>
+                  <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
+                    You&apos;re all set.
+                  </AppText>
+                  <AppText variant="body" color="#a1a1aa">
+                    Configure playback and confirm our local-first privacy commitment.
                   </AppText>
                 </View>
-                <Pressable
-                  onPress={requestAndroidNotifications}
-                  disabled={notifGranted}
-                  style={[
-                    styles.permBtn,
-                    {
-                      backgroundColor: notifGranted
-                        ? 'rgba(52,211,153,0.16)'
-                        : `${theme.accent}22`,
-                      borderColor: notifGranted
-                        ? 'rgba(52,211,153,0.4)'
-                        : `${theme.accent}66`,
-                    },
-                  ]}
-                >
-                  <AppText
-                    variant="caption"
-                    weight="bold"
-                    color={notifGranted ? '#34d399' : theme.accent}
+
+                <View style={[styles.setupCard, { backgroundColor: theme.card }]}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.tick();
+                      updatePrefs({ mixWithOthers: !prefs.mixWithOthers });
+                    }}
+                    style={styles.setupRow}
                   >
-                    {notifGranted ? 'Allowed' : 'Allow'}
-                  </AppText>
-                </Pressable>
-              </View>
-            </>
-          )}
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AppText variant="body" weight="bold" color="#f4f4f5">
+                        Mix with other apps
+                      </AppText>
+                      <AppText variant="caption" color="#71717a">
+                        Play underneath music or podcasts
+                      </AppText>
+                    </View>
+                    <View
+                      style={[
+                        styles.toggleTrack,
+                        {
+                          backgroundColor: prefs.mixWithOthers
+                            ? `${activeAccent}35`
+                            : 'rgba(255,255,255,0.08)',
+                          borderColor: prefs.mixWithOthers
+                            ? `${activeAccent}88`
+                            : 'rgba(255,255,255,0.12)',
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.toggleThumb,
+                          {
+                            backgroundColor: prefs.mixWithOthers ? activeAccent : '#71717a',
+                            transform: [{ translateX: prefs.mixWithOthers ? 18 : 0 }],
+                          },
+                        ]}
+                      />
+                    </View>
+                  </Pressable>
 
-          {/* STEP 3: PRIVACY POLICY & TERMS */}
-          {step === 3 && (
-            <>
-              <View style={styles.titleGroup}>
-                <View style={styles.eyebrowRow}>
-                  <ShieldCheck size={14} color="#34d399" />
-                  <AppText variant="eyebrow" color="#34d399">
-                    PRIVACY & TERMS
-                  </AppText>
+                  {Platform.OS === 'android' && (
+                    <>
+                      <View style={styles.cardDivider} />
+                      <View style={styles.setupRow}>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <AppText variant="body" weight="bold" color="#f4f4f5">
+                            Notifications
+                          </AppText>
+                          <AppText variant="caption" color="#71717a">
+                            Lock-screen playback & timer alerts
+                          </AppText>
+                        </View>
+                        <Pressable
+                          onPress={requestAndroidNotifications}
+                          disabled={notifGranted}
+                          style={[
+                            styles.permChip,
+                            {
+                              backgroundColor: notifGranted
+                                ? 'rgba(52,211,153,0.16)'
+                                : `${activeAccent}22`,
+                              borderColor: notifGranted
+                                ? 'rgba(52,211,153,0.4)'
+                                : `${activeAccent}66`,
+                            },
+                          ]}
+                        >
+                          <AppText
+                            variant="caption"
+                            weight="bold"
+                            color={notifGranted ? '#34d399' : activeAccent}
+                          >
+                            {notifGranted ? 'Allowed' : 'Allow'}
+                          </AppText>
+                        </Pressable>
+                      </View>
+                    </>
+                  )}
                 </View>
-                <AppText variant="h1" color="#ffffff">
-                  Built for peace of mind
-                </AppText>
-                <AppText variant="body" color="#a1a1aa" style={styles.subtitle}>
-                  Review our local-first privacy commitment and terms before entering your studio.
-                </AppText>
-              </View>
 
-              <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
+                <View style={[styles.bentoCardStatic, { backgroundColor: theme.card }]}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.tick();
+                      setLegalModal('privacy');
+                    }}
+                    style={styles.legalLinkRow}
+                  >
+                    <View style={[styles.iconBadge, { backgroundColor: `${theme.accent}1A` }]}>
+                      <FileText size={16} color={theme.accent} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="body" weight="bold" color="#f4f4f5">
+                        Privacy Policy
+                      </AppText>
+                      <AppText variant="caption" color="#71717a">
+                        100% offline, zero data collection
+                      </AppText>
+                    </View>
+                    <ChevronRight size={16} color="#71717a" />
+                  </Pressable>
+
+                  <View style={styles.cardDivider} />
+
+                  <Pressable
+                    onPress={() => {
+                      haptics.tick();
+                      setLegalModal('terms');
+                    }}
+                    style={styles.legalLinkRow}
+                  >
+                    <View style={[styles.iconBadge, { backgroundColor: `${theme.accent}1A` }]}>
+                      <FileText size={16} color={theme.accent} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="body" weight="bold" color="#f4f4f5">
+                        Terms & Conditions
+                      </AppText>
+                      <AppText variant="caption" color="#71717a">
+                        Safe listening & offline use
+                      </AppText>
+                    </View>
+                    <ChevronRight size={16} color="#71717a" />
+                  </Pressable>
+                </View>
+
                 <Pressable
                   onPress={() => {
                     haptics.tick();
-                    setLegalModal('privacy');
+                    setAcceptedLegal((v) => !v);
                   }}
-                  style={styles.legalLinkRow}
-                >
-                  <View style={[styles.iconBadge, { backgroundColor: `${theme.accent}1A` }]}>
-                    <FileText size={16} color={theme.accent} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="body" weight="bold" color="#f4f4f5">
-                      Privacy Policy
-                    </AppText>
-                    <AppText variant="caption" color="#71717a">
-                      100% offline, zero data collection
-                    </AppText>
-                  </View>
-                  <ChevronRight size={16} color="#71717a" />
-                </Pressable>
-
-                <View style={styles.divider} />
-
-                <Pressable
-                  onPress={() => {
-                    haptics.tick();
-                    setLegalModal('terms');
-                  }}
-                  style={styles.legalLinkRow}
-                >
-                  <View style={[styles.iconBadge, { backgroundColor: `${theme.accent}1A` }]}>
-                    <FileText size={16} color={theme.accent} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="body" weight="bold" color="#f4f4f5">
-                      Terms & Conditions
-                    </AppText>
-                    <AppText variant="caption" color="#71717a">
-                      Safe listening & offline use
-                    </AppText>
-                  </View>
-                  <ChevronRight size={16} color="#71717a" />
-                </Pressable>
-              </View>
-
-              {/* Agreement Checkbox */}
-              <Pressable
-                onPress={() => {
-                  haptics.tick();
-                  setAcceptedLegal((v) => !v);
-                }}
-                style={[
-                  styles.bentoCard,
-                  styles.rowCard,
-                  {
-                    backgroundColor: acceptedLegal ? `${theme.accent}16` : theme.card,
-                    borderColor: acceptedLegal ? `${theme.accent}66` : 'rgba(255,255,255,0.08)',
-                  },
-                ]}
-              >
-                <View
                   style={[
-                    styles.checkBox,
-                    acceptedLegal && {
-                      backgroundColor: theme.accent,
-                      borderColor: theme.accent,
+                    styles.bentoCardStatic,
+                    styles.rowCard,
+                    {
+                      backgroundColor: acceptedLegal ? `${theme.accent}16` : theme.card,
+                      borderColor: acceptedLegal ? `${theme.accent}66` : 'rgba(255,255,255,0.08)',
                     },
                   ]}
                 >
-                  {acceptedLegal && <Check size={14} color="#06070b" strokeWidth={3} />}
-                </View>
-                <AppText variant="caption" color="#e4e4e7" style={{ flex: 1, lineHeight: 18 }}>
-                  I have read and agree to the Privacy Policy and Terms & Conditions.
-                </AppText>
-              </Pressable>
-            </>
-          )}
-        </Animated.View>
-      </ScrollView>
+                  <View
+                    style={[
+                      styles.checkBox,
+                      acceptedLegal && {
+                        backgroundColor: theme.accent,
+                        borderColor: theme.accent,
+                      },
+                    ]}
+                  >
+                    {acceptedLegal && <Check size={14} color="#06070b" strokeWidth={3} />}
+                  </View>
+                  <AppText variant="caption" color="#e4e4e7" style={{ flex: 1, lineHeight: 18 }}>
+                    I have read and agree to the Privacy Policy and Terms & Conditions.
+                  </AppText>
+                </Pressable>
+              </View>
+            )}
+          </Animated.View>
+        </ScrollView>
+      )}
 
-      {/* Bottom Navigation Footer */}
+      {/* Bottom Floating Navigation */}
       <View style={styles.footer}>
-        {step > 0 ? (
+        {step > 0 && (
           <Pressable
             onPress={handleBack}
             style={({ pressed }) => [
@@ -740,7 +828,7 @@ export function OnboardingScreen() {
           >
             <ArrowLeft size={18} color="#e4e4e7" />
           </Pressable>
-        ) : null}
+        )}
 
         <Pressable
           onPress={step === TOTAL_STEPS - 1 ? handleFinish : handleNext}
@@ -748,7 +836,7 @@ export function OnboardingScreen() {
           style={({ pressed }) => [
             styles.primaryBtn,
             {
-              backgroundColor: canContinue ? theme.accent : 'rgba(255,255,255,0.09)',
+              backgroundColor: canContinue ? activeAccent : 'rgba(255,255,255,0.08)',
             },
             pressed && canContinue && { transform: [{ scale: 0.97 }] },
           ]}
@@ -759,7 +847,7 @@ export function OnboardingScreen() {
             color={canContinue ? '#0D0D0F' : '#71717a'}
             style={styles.primaryBtnText}
           >
-            {step === TOTAL_STEPS - 1 ? 'Enter Nebula' : 'Continue'}
+            {step === 0 ? 'Get Started' : step === TOTAL_STEPS - 1 ? 'Enter Studio' : 'Next'}
           </AppText>
           <ArrowRight size={17} color={canContinue ? '#0D0D0F' : '#71717a'} />
         </Pressable>
@@ -796,109 +884,270 @@ export function OnboardingScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, overflow: 'hidden' },
-  topRightOrb: {
+  ambientGlow: {
     position: 'absolute',
-    top: -120,
-    right: -110,
-    width: 380,
-    height: 380,
-    borderRadius: 190,
-    ...(Platform.OS === 'web' ? ({ filter: 'blur(110px)' } as object) : {}),
+    top: -140,
+    alignSelf: 'center',
+    width: 420,
+    height: 420,
+    borderRadius: 210,
+    ...(Platform.OS === 'web' ? ({ filter: 'blur(120px)' } as object) : {}),
   },
-  header: {
-    paddingHorizontal: 22,
-    paddingTop: 14,
+  topBar: {
+    paddingHorizontal: 24,
+    paddingTop: 18,
     paddingBottom: 10,
-    gap: 10,
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
+    zIndex: 2,
   },
-  headerTopRow: {
+  progressTrackRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  progressSegment: {
+    height: 4,
+    borderRadius: 99,
+  },
+
+  // Step 0 Layout: Copy Top + Squircle-Clipped Endless Slanted Mixer Cards Bottom
+  stepZeroLayout: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  introHeader: {
+    paddingHorizontal: 24,
+    paddingTop: 10,
+    gap: 8,
+  },
+  introEyebrow: {
+    letterSpacing: 2,
+  },
+  introHeadline: {
+    fontSize: 40,
+    lineHeight: 44,
+    letterSpacing: -1.5,
+  },
+  introSub: {
+    lineHeight: 21,
+  },
+
+  // Squircle Frame + Endless Slanted Marquee
+  squircleOuter: {
+    flex: 1,
+    width: '100%',
+    paddingHorizontal: 14,
+    overflow: 'hidden',
+  },
+  squircleFrame: {
+    flex: 1,
+    borderTopLeftRadius: 60,
+    borderTopRightRadius: 60,
+    borderTopWidth: 1.5,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    overflow: 'hidden',
+  },
+  slantBoard: {
+    position: 'absolute',
+    top: -40,
+    bottom: -40,
+    left: -24,
+    right: -24,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'flex-start',
+    gap: CARD_GAP,
+    transform: [{ rotate: '-4deg' }],
+  },
+  slantCol: {
+    alignItems: 'center',
+  },
+
+  // 1:1 MixerScreen BentoSoundTile Styles
+  bentoCard: {
+    borderRadius: 24,
+    padding: 15,
+    borderWidth: 1,
+    gap: 14,
+    overflow: 'hidden',
+    justifyContent: 'space-between',
+  },
+  bentoTapArea: {
+    gap: 12,
+  },
+  bentoGlowFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  bentoTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  eyebrow: {
-    letterSpacing: 1.5,
-  },
-  stepPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
+  circularIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  stepPillText: {
-    fontSize: 11,
+  lockPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 99,
+    backgroundColor: 'rgba(250,204,21,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(250,204,21,0.28)',
   },
-  stepDots: { flexDirection: 'row', gap: 6 },
-  stepBar: { height: 4, borderRadius: 99 },
+  lockCap: {
+    fontSize: 9,
+    letterSpacing: 0.8,
+  },
+  lockedBar: {
+    height: 28,
+    borderRadius: 10,
+    backgroundColor: 'rgba(250,204,21,0.09)',
+    borderWidth: 1,
+    borderColor: 'rgba(250,204,21,0.25)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  bentoPctCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bentoPct: {
+    fontSize: 13,
+  },
+
+  // Steps 1 & 2
   scrollContent: {
-    paddingHorizontal: 22,
+    flexGrow: 1,
+    paddingHorizontal: 24,
     paddingTop: 14,
-    paddingBottom: 32,
+    paddingBottom: 24,
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
-  },
-  stepBlock: { gap: 18 },
-
-  // Hero Orb (Step 0)
-  heroCenter: {
-    alignItems: 'center',
-    gap: 18,
-    paddingTop: 8,
-  },
-  heroOrbWrap: {
-    width: 132,
-    height: 132,
-    alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 2,
   },
-  heroHalo: {
-    position: 'absolute',
-    width: 124,
-    height: 124,
-    borderRadius: 62,
+  stage: {
+    width: '100%',
   },
-  heroOrbCore: {
-    width: 98,
-    height: 98,
-    borderRadius: 49,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.45,
-    shadowRadius: 18,
-    elevation: 10,
+  sectionStack: {
+    gap: 22,
   },
-  heroTitleGroup: {
-    alignItems: 'center',
+  editorialHeader: {
+    gap: 6,
+  },
+  stepTitle: {
+    fontSize: 32,
+    letterSpacing: -1,
+  },
+  block: {
+    gap: 10,
+  },
+  swatchRow: {
+    flexDirection: 'row',
     gap: 8,
   },
-  badgePill: {
-    flexDirection: 'row',
+  swatchItem: {
+    flex: 1,
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    gap: 8,
+  },
+  swatchCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vibeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  vibeCard: {
+    width: '48.2%',
+    borderRadius: 20,
+    padding: 14,
+    borderWidth: 1.25,
+    gap: 14,
+    justifyContent: 'space-between',
+  },
+  vibeTop: {
+    gap: 2,
+  },
+  vibeSpectrum: {
+    flexDirection: 'row',
+    height: 5,
+    borderRadius: 99,
+    overflow: 'hidden',
+    gap: 2,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  vibeSeg: {
+    height: '100%',
     borderRadius: 99,
   },
-  badgeText: {
-    fontSize: 10,
-    letterSpacing: 1.1,
-  },
-  centerText: {
-    textAlign: 'center',
-  },
 
-  titleGroup: { gap: 8 },
-  eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  subtitle: { lineHeight: 20 },
-  bentoCard: {
+  setupCard: {
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  setupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 15,
+  },
+  cardDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.07)',
+  },
+  toggleTrack: {
+    width: 46,
+    height: 28,
+    borderRadius: 99,
+    borderWidth: 1,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  toggleThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 99,
+  },
+  permChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  bentoCardStatic: {
     borderRadius: 24,
     padding: 18,
     borderWidth: 1,
@@ -910,17 +1159,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  previewPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
-  },
   iconBadge: {
     width: 36,
     height: 36,
@@ -928,59 +1166,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  divider: { height: 1, backgroundColor: 'rgba(255,255,255,0.07)' },
-  input: {
-    height: 48,
-    borderRadius: 15,
-    paddingHorizontal: 14,
-    color: '#ffffff',
-    fontSize: 14,
-    fontFamily: FONTS.medium,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
-  },
-  themeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  themeCard: {
-    width: '48.2%',
-    borderRadius: 18,
-    padding: 10,
-    borderWidth: 1.5,
-    gap: 8,
-  },
-  themeMiniSurface: {
-    borderRadius: 11,
-    padding: 8,
-    gap: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
-  },
-  themeMiniBar: { height: 5, borderRadius: 99 },
-  themeFooter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  themeDot: { width: 8, height: 8, borderRadius: 99 },
-  sceneGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  sceneChip: {
+  legalLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
-  dotRow: { flexDirection: 'row', gap: 3 },
-  miniDot: { width: 6, height: 6, borderRadius: 99 },
-  checkCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 12,
+    paddingVertical: 2,
   },
   checkBox: {
     width: 22,
@@ -991,32 +1181,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  permBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 99,
-    borderWidth: 1,
-  },
-  legalLinkRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 2,
-  },
+
+  // Footer
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 22,
+    paddingHorizontal: 24,
     paddingVertical: 16,
     width: '100%',
     maxWidth: 560,
     alignSelf: 'center',
+    zIndex: 2,
   },
   backBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.09)',
     alignItems: 'center',
@@ -1024,7 +1205,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     flex: 1,
-    height: 52,
+    height: 54,
     borderRadius: 99,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1032,8 +1213,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryBtnText: {
-    fontSize: 14,
+    fontSize: 15,
   },
+
+  // Legal Modal
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',
