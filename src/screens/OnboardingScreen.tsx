@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   Easing,
+  Linking,
   Modal,
   PermissionsAndroid,
   Platform,
@@ -23,19 +25,32 @@ import {
 } from 'lucide-react-native';
 import { TRACKS, type TrackId } from '../audio/mixerEngine';
 import {
+  AOD_FONT_OPTIONS,
+  AOD_STYLES,
   BUILT_IN_PRESETS,
+  DEFAULT_AOD_CONFIG,
   renderTrackIcon,
   THEMES,
+  type AodConfig,
+  type AodStyleId,
+  type AodStylePreset,
   type ThemePalette,
 } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
+import { resolveAodFontStyle } from '../components/AodClockFace';
 import { EqualizerBars, TactileFader } from '../components/TactileFader';
 import { AppText } from '../components/AppText';
 import { haptics } from '../utils/haptics';
 
-const TOTAL_STEPS = 3;
+const TOTAL_STEPS = 4;
 const CARD_HEIGHT = 148;
 const CARD_GAP = 12;
+
+const AOD_DIM_LEVELS = [
+  { label: 'Soft', value: 0.44 },
+  { label: 'Balanced', value: 0.64 },
+  { label: 'Bright', value: 0.86 },
+];
 
 interface MockEffectTile {
   id: TrackId;
@@ -95,6 +110,99 @@ Nebula is provided "as is" without warranties of any kind. We are not liable for
 4. Open & Personal Use
 Custom soundscape presets you export as JSON belong to you and may be backed up or shared freely.`;
 
+/** Visual specimen for each of the 4 free default AOD clock faces */
+function FreeAodSpecimen({
+  styleId,
+  accent,
+  active,
+}: {
+  styleId: AodStyleId;
+  accent: string;
+  active: boolean;
+}) {
+  const digitColor = active ? '#ffffff' : '#d4d4d8';
+
+  switch (styleId) {
+    case 'minimal':
+      return (
+        <View style={styles.specCenter}>
+          <AppText
+            variant="h2"
+            color={digitColor}
+            style={[resolveAodFontStyle('sans'), { fontSize: 23, letterSpacing: -1 }]}
+          >
+            09:41
+          </AppText>
+          <View style={styles.specHairlineTrack}>
+            <View style={[styles.specHairlineFill, { backgroundColor: accent }]} />
+          </View>
+        </View>
+      );
+
+    case 'stacked':
+      return (
+        <View style={styles.specStackedRow}>
+          <View style={[styles.specRail, { backgroundColor: accent }]} />
+          <View style={{ alignItems: 'center' }}>
+            <AppText
+              variant="body"
+              color={digitColor}
+              style={[
+                resolveAodFontStyle('condensed'),
+                { fontSize: 17, lineHeight: 17, letterSpacing: -0.6 },
+              ]}
+            >
+              09
+            </AppText>
+            <AppText
+              variant="body"
+              color={accent}
+              style={[
+                resolveAodFontStyle('condensed'),
+                { fontSize: 17, lineHeight: 17, letterSpacing: -0.6 },
+              ]}
+            >
+              41
+            </AppText>
+          </View>
+        </View>
+      );
+
+    case 'retro_mono':
+      return (
+        <View style={styles.specInline}>
+          <AppText
+            variant="h3"
+            color={digitColor}
+            style={[resolveAodFontStyle('mono'), { fontSize: 20, letterSpacing: -0.5 }]}
+          >
+            09:41
+          </AppText>
+          <View style={[styles.specCursor, { backgroundColor: accent }]} />
+        </View>
+      );
+
+    case 'classic_serif':
+    default:
+      return (
+        <View style={styles.specCenter}>
+          <AppText
+            variant="h2"
+            color={digitColor}
+            style={[resolveAodFontStyle('serif'), { fontSize: 23, letterSpacing: -0.4 }]}
+          >
+            09
+            <AppText variant="h2" color={accent} style={resolveAodFontStyle('serif')}>
+              :
+            </AppText>
+            41
+          </AppText>
+          <View style={styles.specSerifRule} />
+        </View>
+      );
+  }
+}
+
 /** 1:1 non-interactive clone of MixerScreen's BentoSoundTile */
 function MockBentoSoundTile({
   tile,
@@ -119,8 +227,8 @@ function MockBentoSoundTile({
           borderColor: locked
             ? 'rgba(250,204,21,0.18)'
             : active
-            ? `${tile.accent}44`
-            : 'rgba(255,255,255,0.06)',
+              ? `${tile.accent}44`
+              : 'rgba(255,255,255,0.06)',
           opacity: locked ? 0.78 : 1,
         },
       ]}
@@ -147,13 +255,13 @@ function MockBentoSoundTile({
                 backgroundColor: locked
                   ? 'rgba(250,204,21,0.1)'
                   : active
-                  ? `${tile.accent}24`
-                  : 'rgba(255,255,255,0.05)',
+                    ? `${tile.accent}24`
+                    : 'rgba(255,255,255,0.05)',
                 borderColor: locked
                   ? 'rgba(250,204,21,0.28)'
                   : active
-                  ? `${tile.accent}55`
-                  : 'rgba(255,255,255,0.07)',
+                    ? `${tile.accent}55`
+                    : 'rgba(255,255,255,0.07)',
               },
             ]}
           >
@@ -194,12 +302,7 @@ function MockBentoSoundTile({
           </AppText>
         </View>
       ) : (
-        <TactileFader
-          value={tile.volume}
-          accent={tile.accent}
-          height={28}
-          onChange={NOOP}
-        />
+        <TactileFader value={tile.volume} accent={tile.accent} height={28} onChange={NOOP} />
       )}
     </View>
   );
@@ -224,7 +327,6 @@ function EffectsSquircleMockup({
     leftDownAnim.setValue(0);
     rightUpAnim.setValue(0);
 
-    // Seamless infinite downward scroll (left column)
     const downLoop = Animated.loop(
       Animated.timing(leftDownAnim, {
         toValue: 1,
@@ -234,7 +336,6 @@ function EffectsSquircleMockup({
       })
     );
 
-    // Seamless infinite upward scroll (right column)
     const upLoop = Animated.loop(
       Animated.timing(rightUpAnim, {
         toValue: 1,
@@ -323,7 +424,9 @@ export function OnboardingScreen() {
   const { prefs, theme, dominantAccent, updatePrefs, applyMix } = useMixer();
 
   const [step, setStep] = useState(0);
-  const [notifGranted, setNotifGranted] = useState(Platform.OS !== 'android');
+  const [notifGranted, setNotifGranted] = useState(
+    Platform.OS !== 'android' || Number(Platform.Version) < 33
+  );
   const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
 
@@ -333,6 +436,37 @@ export function OnboardingScreen() {
 
   const innerWidth = Math.min(width, 560) - 48;
   const bentoTileWidth = Math.max(142, Math.floor((innerWidth - CARD_GAP) / 2));
+
+  // Sync with actual Android notification permission on mount & when returning from Settings
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    let mounted = true;
+    const checkPermission = async () => {
+      if (Number(Platform.Version) < 33) {
+        if (mounted) setNotifGranted(true);
+        return;
+      }
+      try {
+        const granted = await PermissionsAndroid.check(
+          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+        );
+        if (mounted) setNotifGranted(granted);
+      } catch {
+        // Ignore check errors
+      }
+    };
+
+    checkPermission();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') checkPermission();
+    });
+
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     const useNative = Platform.OS !== 'web';
@@ -377,19 +511,28 @@ export function OnboardingScreen() {
   }, [step, stepFade, stepSlide]);
 
   const requestAndroidNotifications = async () => {
+    if (notifGranted) return;
     haptics.light();
-    if (Platform.OS !== 'android') {
+    if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
       setNotifGranted(true);
       return;
     }
     try {
-      if (Number(Platform.Version) >= 33) {
-        const res = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
-        );
-        setNotifGranted(res === PermissionsAndroid.RESULTS.GRANTED);
-      } else {
+      const alreadyGranted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+      );
+      if (alreadyGranted) {
         setNotifGranted(true);
+        return;
+      }
+
+      const res = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+      );
+      if (res === PermissionsAndroid.RESULTS.GRANTED) {
+        setNotifGranted(true);
+      } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        Linking.openSettings().catch(() => {});
       }
     } catch {
       setNotifGranted(false);
@@ -414,10 +557,24 @@ export function OnboardingScreen() {
 
   const activeAccent = step === 1 ? dominantAccent : theme.accent;
   const canContinue = step < TOTAL_STEPS - 1 ? true : acceptedLegal;
+
   const standardThemes = useMemo(
     () => (Object.values(THEMES) as ThemePalette[]).filter((t) => !t.supporterOnly),
     []
   );
+
+  // Strictly the 4 free default AOD styles (no premium/supporter styles)
+  const freeAodStyles = useMemo<AodStylePreset[]>(
+    () => AOD_STYLES.filter((s) => !s.supporterOnly),
+    []
+  );
+
+  const aod: AodConfig = { ...DEFAULT_AOD_CONFIG, ...(prefs.aod ?? {}) };
+
+  const patchAod = (patch: Partial<AodConfig>) => {
+    haptics.tick();
+    updatePrefs({ aod: { ...aod, ...patch } });
+  };
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
@@ -444,7 +601,7 @@ export function OnboardingScreen() {
         ]}
       />
 
-      {/* Minimal 3-Segment Progress Bars */}
+      {/* Minimal 4-Segment Progress Bars */}
       <View style={styles.topBar}>
         <View style={styles.progressTrackRow}>
           {Array.from({ length: TOTAL_STEPS }).map((_, idx) => {
@@ -549,12 +706,7 @@ export function OnboardingScreen() {
                             pressed && { transform: [{ scale: 0.96 }] },
                           ]}
                         >
-                          <View
-                            style={[
-                              styles.swatchCircle,
-                              { backgroundColor: t.accent },
-                            ]}
-                          >
+                          <View style={[styles.swatchCircle, { backgroundColor: t.accent }]}>
                             {selected && <Check size={12} color="#0D0D0F" strokeWidth={3} />}
                           </View>
                           <AppText
@@ -640,8 +792,244 @@ export function OnboardingScreen() {
               </View>
             )}
 
-            {/* STEP 2: PLAYBACK & PRIVACY/TERMS */}
+            {/* STEP 2: ALWAYS-ON DISPLAY (4 FREE DEFAULT OPTIONS) */}
             {step === 2 && (
+              <View style={styles.sectionStack}>
+                <View style={styles.editorialHeader}>
+                  <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
+                    Set your bedside clock.
+                  </AppText>
+                  <AppText variant="body" color="#a1a1aa">
+                    Choose your dimmed OLED Always-On Display style. You can tweak it anytime in
+                    Zen Mode.
+                  </AppText>
+                </View>
+
+                {/* 4 Free Default AOD Faces */}
+                <View style={styles.block}>
+                  <AppText variant="eyebrow" color="#71717a">
+                    CLOCK STYLE
+                  </AppText>
+                  <View style={styles.aodGrid}>
+                    {freeAodStyles.map((preset) => {
+                      const selected = aod.styleId === preset.id;
+                      return (
+                        <Pressable
+                          key={preset.id}
+                          onPress={() =>
+                            patchAod({ styleId: preset.id, fontId: preset.defaultFont })
+                          }
+                          style={({ pressed }) => [
+                            styles.aodStyleCard,
+                            {
+                              backgroundColor: selected ? `${activeAccent}16` : theme.card,
+                              borderColor: selected
+                                ? activeAccent
+                                : 'rgba(255,255,255,0.08)',
+                            },
+                            pressed && { transform: [{ scale: 0.97 }] },
+                          ]}
+                        >
+                          <View style={styles.specStage}>
+                            <FreeAodSpecimen
+                              styleId={preset.id}
+                              accent={activeAccent}
+                              active={selected}
+                            />
+                            {selected && (
+                              <View
+                                style={[
+                                  styles.specCheckBadge,
+                                  { backgroundColor: activeAccent },
+                                ]}
+                              >
+                                <Check size={9} color="#0D0D0F" strokeWidth={3} />
+                              </View>
+                            )}
+                          </View>
+                          <AppText
+                            variant="caption"
+                            weight="bold"
+                            color={selected ? '#ffffff' : '#d4d4d8'}
+                            numberOfLines={1}
+                            style={{ paddingHorizontal: 4 }}
+                          >
+                            {preset.name}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Clock Font */}
+                <View style={styles.block}>
+                  <AppText variant="eyebrow" color="#71717a">
+                    CLOCK FONT
+                  </AppText>
+                  <View style={styles.aodPillRow}>
+                    {AOD_FONT_OPTIONS.map((f) => {
+                      const active = aod.fontId === f.id;
+                      return (
+                        <Pressable
+                          key={f.id}
+                          onPress={() => patchAod({ fontId: f.id })}
+                          style={({ pressed }) => [
+                            styles.aodFontTile,
+                            {
+                              backgroundColor: active ? `${activeAccent}20` : theme.card,
+                              borderColor: active
+                                ? activeAccent
+                                : 'rgba(255,255,255,0.08)',
+                            },
+                            pressed && { transform: [{ scale: 0.97 }] },
+                          ]}
+                        >
+                          <AppText
+                            variant="body"
+                            color={active ? '#ffffff' : '#d4d4d8'}
+                            style={[
+                              resolveAodFontStyle(f.id),
+                              {
+                                fontSize: 17,
+                                letterSpacing: f.id === 'condensed' ? -1 : -0.4,
+                              },
+                            ]}
+                          >
+                            {f.sample}
+                          </AppText>
+                          <AppText
+                            variant="caption"
+                            color={active ? activeAccent : '#71717a'}
+                            style={{ fontSize: 10 }}
+                          >
+                            {f.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Brightness */}
+                <View style={styles.block}>
+                  <AppText variant="eyebrow" color="#71717a">
+                    BRIGHTNESS
+                  </AppText>
+                  <View style={styles.aodPillRow}>
+                    {AOD_DIM_LEVELS.map((d) => {
+                      const active = Math.abs(aod.dimLevel - d.value) < 0.08;
+                      return (
+                        <Pressable
+                          key={d.label}
+                          onPress={() => patchAod({ dimLevel: d.value })}
+                          style={({ pressed }) => [
+                            styles.aodDimPill,
+                            {
+                              backgroundColor: active ? `${activeAccent}20` : theme.card,
+                              borderColor: active
+                                ? activeAccent
+                                : 'rgba(255,255,255,0.08)',
+                            },
+                            pressed && { transform: [{ scale: 0.97 }] },
+                          ]}
+                        >
+                          <AppText
+                            variant="caption"
+                            weight="bold"
+                            color={active ? activeAccent : '#a1a1aa'}
+                          >
+                            {d.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Quick AOD Format Toggles */}
+                <View style={[styles.setupCard, { backgroundColor: theme.card }]}>
+                  <Pressable
+                    onPress={() => patchAod({ use24Hour: !aod.use24Hour })}
+                    style={styles.setupRow}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AppText variant="body" weight="bold" color="#f4f4f5">
+                        24-Hour Clock
+                      </AppText>
+                      <AppText variant="caption" color="#71717a">
+                        Use 24h format instead of AM/PM
+                      </AppText>
+                    </View>
+                    <View
+                      style={[
+                        styles.toggleTrack,
+                        {
+                          backgroundColor: aod.use24Hour
+                            ? `${activeAccent}35`
+                            : 'rgba(255,255,255,0.08)',
+                          borderColor: aod.use24Hour
+                            ? `${activeAccent}88`
+                            : 'rgba(255,255,255,0.12)',
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.toggleThumb,
+                          {
+                            backgroundColor: aod.use24Hour ? activeAccent : '#71717a',
+                            transform: [{ translateX: aod.use24Hour ? 18 : 0 }],
+                          },
+                        ]}
+                      />
+                    </View>
+                  </Pressable>
+
+                  <View style={styles.cardDivider} />
+
+                  <Pressable
+                    onPress={() => patchAod({ showDate: !aod.showDate })}
+                    style={styles.setupRow}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <AppText variant="body" weight="bold" color="#f4f4f5">
+                        Show Date
+                      </AppText>
+                      <AppText variant="caption" color="#71717a">
+                        Display weekday and date beneath the clock
+                      </AppText>
+                    </View>
+                    <View
+                      style={[
+                        styles.toggleTrack,
+                        {
+                          backgroundColor: aod.showDate
+                            ? `${activeAccent}35`
+                            : 'rgba(255,255,255,0.08)',
+                          borderColor: aod.showDate
+                            ? `${activeAccent}88`
+                            : 'rgba(255,255,255,0.12)',
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.toggleThumb,
+                          {
+                            backgroundColor: aod.showDate ? activeAccent : '#71717a',
+                            transform: [{ translateX: aod.showDate ? 18 : 0 }],
+                          },
+                        ]}
+                      />
+                    </View>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
+            {/* STEP 3: PLAYBACK & PRIVACY/TERMS */}
+            {step === 3 && (
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
@@ -847,7 +1235,7 @@ export function OnboardingScreen() {
             color={canContinue ? '#0D0D0F' : '#71717a'}
             style={styles.primaryBtnText}
           >
-            {step === 0 ? 'Get Started' : step === TOTAL_STEPS - 1 ? 'Enter Studio' : 'Next'}
+            {step === 0 ? 'Get Started' : step === TOTAL_STEPS - 1 ? 'Enter Nebula' : 'Next'}
           </AppText>
           <ArrowRight size={17} color={canContinue ? '#0D0D0F' : '#71717a'} />
         </Pressable>
@@ -1035,7 +1423,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
 
-  // Steps 1 & 2
+  // Steps 1, 2 & 3
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 24,
@@ -1051,7 +1439,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   sectionStack: {
-    gap: 22,
+    gap: 20,
   },
   editorialHeader: {
     gap: 6,
@@ -1112,6 +1500,99 @@ const styles = StyleSheet.create({
     borderRadius: 99,
   },
 
+  // Step 2: Free AOD Options
+  aodGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  aodStyleCard: {
+    width: '48.2%',
+    borderRadius: 20,
+    padding: 9,
+    borderWidth: 1.25,
+    gap: 8,
+  },
+  specStage: {
+    height: 68,
+    borderRadius: 13,
+    backgroundColor: '#050507',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  specCheckBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  specCenter: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  specInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  specHairlineTrack: {
+    width: 36,
+    height: 2,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+  },
+  specHairlineFill: {
+    width: '65%',
+    height: '100%',
+  },
+  specStackedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  specRail: {
+    width: 2.5,
+    height: 30,
+    borderRadius: 99,
+  },
+  specCursor: {
+    width: 3.5,
+    height: 16,
+    borderRadius: 1,
+  },
+  specSerifRule: {
+    width: 28,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.22)',
+  },
+  aodPillRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  aodFontTile: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 15,
+    borderWidth: 1.25,
+    gap: 3,
+  },
+  aodDimPill: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1.25,
+  },
+
   setupCard: {
     borderRadius: 24,
     paddingHorizontal: 18,
@@ -1122,7 +1603,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 15,
+    paddingVertical: 14,
   },
   cardDivider: {
     height: 1,

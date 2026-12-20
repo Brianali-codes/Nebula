@@ -47,7 +47,7 @@ export type TrackId =
   | 'singing_bowl'
   | 'wind_chimes'
   | 'heartbeat'
-  // 22 Supporter ASMR
+  // 34 Supporter ASMR (22 Original + 12 Mouth/Kiss/Licking)
   | 'asmr_keyboard'
   | 'asmr_pencil'
   | 'asmr_purr'
@@ -69,7 +69,21 @@ export type TrackId =
   | 'asmr_typewriter'
   | 'asmr_sand'
   | 'asmr_bamboo'
-  | 'asmr_ear_massage';
+  | 'asmr_ear_massage'
+  | 'asmr_mouth_sounds'
+  | 'asmr_ear_licking'
+  | 'asmr_kisses'
+  | 'asmr_tongue_click'
+  | 'asmr_lip_smack'
+  | 'asmr_ear_blowing'
+  | 'asmr_slow_licking'
+  | 'asmr_wet_kisses'
+  | 'asmr_cheek_kisses'
+  | 'asmr_inaudible_whisper'
+  | 'asmr_wet_mouth'
+  | 'asmr_soft_breathing'
+  // User-uploaded custom audio tracks
+  | `custom_${string}`;
 
 export interface TrackMeta {
   id: TrackId;
@@ -78,6 +92,7 @@ export interface TrackMeta {
   accent: string;
   category: TrackCategory;
   supporterOnly?: boolean;
+  isCustom?: boolean;
   source: AudioSource;
 }
 
@@ -324,7 +339,7 @@ export const TRACKS: TrackMeta[] = [
     source: require('../../assets/sounds/heartbeat.m4a'),
   },
 
-  // 22 Supporter-Only ASMR Tracks
+  // 34 Supporter-Only ASMR Tracks
   {
     id: 'asmr_keyboard',
     name: 'Creamy Keys',
@@ -523,6 +538,114 @@ export const TRACKS: TrackMeta[] = [
     supporterOnly: true,
     source: require('../../assets/sounds/asmr_ear_massage.m4a'),
   },
+  {
+    id: 'asmr_mouth_sounds',
+    name: 'Mouth Sounds',
+    subtitle: 'Gentle close-mic mouth triggers',
+    accent: '#fb7185',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_mouth_sounds.m4a'),
+  },
+  {
+    id: 'asmr_ear_licking',
+    name: 'Ear Licking',
+    subtitle: 'Soft close-ear licking tingles',
+    accent: '#f472b6',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_ear_licking.m4a'),
+  },
+  {
+    id: 'asmr_kisses',
+    name: 'Soft Kisses',
+    subtitle: 'Warm gentle kiss triggers',
+    accent: '#ec4899',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_kisses.m4a'),
+  },
+  {
+    id: 'asmr_tongue_click',
+    name: 'Tongue Clicks',
+    subtitle: 'Crisp rhythmic tongue clicks',
+    accent: '#e879f9',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_tongue_click.m4a'),
+  },
+  {
+    id: 'asmr_lip_smack',
+    name: 'Lip Smacks',
+    subtitle: 'Delicate wet lip & pop triggers',
+    accent: '#fda4af',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_lip_smack.m4a'),
+  },
+  {
+    id: 'asmr_ear_blowing',
+    name: 'Ear Blowing',
+    subtitle: 'Warm close-mic breath & air',
+    accent: '#c084fc',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_ear_blowing.m4a'),
+  },
+  {
+    id: 'asmr_slow_licking',
+    name: 'Slow Licking',
+    subtitle: 'Slow gentle close-ear licking',
+    accent: '#f43f5e',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_slow_licking.m4a'),
+  },
+  {
+    id: 'asmr_wet_kisses',
+    name: 'Wet Kisses',
+    subtitle: 'Soft close-mic wet kisses',
+    accent: '#db2777',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_wet_kisses.m4a'),
+  },
+  {
+    id: 'asmr_cheek_kisses',
+    name: 'Gentle Pecks',
+    subtitle: 'Light affectionate kiss rhythm',
+    accent: '#f472b6',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_cheek_kisses.m4a'),
+  },
+  {
+    id: 'asmr_inaudible_whisper',
+    name: 'Soft Whispers',
+    subtitle: 'Close-ear inaudible whispering',
+    accent: '#a855f7',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_inaudible_whisper.m4a'),
+  },
+  {
+    id: 'asmr_wet_mouth',
+    name: 'Wet Mouth',
+    subtitle: 'Slow glossy close-mic tingles',
+    accent: '#fb7185',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_wet_mouth.m4a'),
+  },
+  {
+    id: 'asmr_soft_breathing',
+    name: 'Close Breath',
+    subtitle: 'Warm slow binaural breathing',
+    accent: '#c084fc',
+    category: 'asmr',
+    supporterOnly: true,
+    source: require('../../assets/sounds/asmr_soft_breathing.m4a'),
+  },
 ];
 
 export const EMPTY_MIX: Record<TrackId, number> = TRACKS.reduce(
@@ -562,6 +685,24 @@ class MixerEngine {
   private webLoading = new Set<TrackId>();
   private usingWebAudio = false;
 
+  // Organic Breathe Mode state (independent sine-wave volume drift per track)
+  private breatheEnabled = false;
+  private breatheInterval: ReturnType<typeof setInterval> | null = null;
+  private breatheStartTs = Date.now();
+  private breatheParams = new Map<TrackId, { periodMs: number; phase: number }>();
+
+  // Soft play ramp state (eliminates headphone pop)
+  private rampMultiplier = 1;
+  private rampInterval: ReturnType<typeof setInterval> | null = null;
+
+  // Standalone 5-second locked track preview state
+  private previewPlayer: AudioPlayer | null = null;
+  private previewWebSource: AudioBufferSourceNode | null = null;
+  private previewWebGain: GainNode | null = null;
+  private previewTrackId: TrackId | null = null;
+  private previewTimer: ReturnType<typeof setTimeout> | null = null;
+  private onPreviewEnd?: () => void;
+
   // Shared state
   private initialized = false;
   private isPlaying = false;
@@ -576,7 +717,7 @@ class MixerEngine {
   private suppressAnchorSyncUntil = 0;
   private onExternalStateChange?: (playing: boolean) => void;
 
-  private trackVolumes: Record<TrackId, number> = {
+  private trackVolumes: Partial<Record<TrackId, number>> = {
     ...EMPTY_MIX,
     rain: 0.6,
     brown: 0.3,
@@ -638,6 +779,205 @@ class MixerEngine {
     return (Object.keys(this.trackVolumes) as TrackId[]).filter(
       (id) => (this.trackVolumes[id] ?? 0) > ACTIVE_THRESHOLD
     );
+  }
+
+  // --- Custom Uploaded Tracks ---
+  registerCustomTrack(meta: TrackMeta) {
+    TRACK_MAP.set(meta.id, meta);
+    if (this.trackVolumes[meta.id] === undefined) {
+      this.trackVolumes[meta.id] = 0;
+    }
+  }
+
+  unregisterCustomTrack(id: TrackId) {
+    this.trackVolumes[id] = 0;
+    if (this.usingWebAudio) {
+      this.stopWebTrack(id);
+      this.webBuffers.delete(id);
+    } else {
+      this.releaseNativePlayer(id);
+    }
+    delete this.trackVolumes[id];
+    TRACK_MAP.delete(id);
+  }
+
+  // --- Organic Breathe Mode ---
+  private getBreatheMultiplier(id: TrackId): number {
+    if (!this.breatheEnabled) return 1;
+    let params = this.breatheParams.get(id);
+    if (!params) {
+      let hash = 0;
+      for (let i = 0; i < id.length; i++) {
+        hash = (hash * 31 + id.charCodeAt(i)) | 0;
+      }
+      const abs = Math.abs(hash);
+      params = {
+        periodMs: 16000 + (abs % 20) * 1000, // 16s - 35s independent cycle
+        phase: ((abs % 360) * Math.PI) / 180,
+      };
+      this.breatheParams.set(id, params);
+    }
+    const elapsed = Date.now() - this.breatheStartTs;
+    const wave = 0.5 + 0.5 * Math.sin((elapsed / params.periodMs) * Math.PI * 2 + params.phase);
+    return 0.76 + wave * 0.24; // Smoothly drifts between 76% and 100%
+  }
+
+  private syncBreatheLoop() {
+    const shouldRun = this.breatheEnabled && this.isPlaying;
+    if (shouldRun && !this.breatheInterval) {
+      this.breatheInterval = setInterval(() => {
+        if (!this.isPlaying || !this.breatheEnabled) return;
+        this.applyAllVolumes();
+      }, 160);
+    } else if (!shouldRun && this.breatheInterval) {
+      clearInterval(this.breatheInterval);
+      this.breatheInterval = null;
+    }
+  }
+
+  setBreatheMode(enabled: boolean) {
+    if (this.breatheEnabled === enabled) return;
+    this.breatheEnabled = enabled;
+    if (enabled) this.breatheStartTs = Date.now();
+    this.syncBreatheLoop();
+    this.applyAllVolumes();
+  }
+
+  getBreatheMode(): boolean {
+    return this.breatheEnabled;
+  }
+
+  // --- Soft Play Ramp ---
+  private cancelRamp() {
+    if (this.rampInterval) {
+      clearInterval(this.rampInterval);
+      this.rampInterval = null;
+    }
+    this.rampMultiplier = 1;
+  }
+
+  private startSoftRampIn(durationMs = 210) {
+    this.cancelRamp();
+    this.rampMultiplier = 0.05;
+    this.applyAllVolumes();
+
+    const steps = 7;
+    const stepMs = Math.max(20, Math.floor(durationMs / steps));
+    let step = 0;
+
+    this.rampInterval = setInterval(() => {
+      step += 1;
+      this.rampMultiplier = Math.min(1, 0.05 + (step / steps) * 0.95);
+      this.applyAllVolumes();
+
+      if (step >= steps && this.rampInterval) {
+        clearInterval(this.rampInterval);
+        this.rampInterval = null;
+        this.rampMultiplier = 1;
+      }
+    }, stepMs);
+  }
+
+  // --- 5-Second Standalone Track Preview (for locked Supporter ASMR tiles) ---
+  async previewTrack(id: TrackId, durationMs = 5000, onEnd?: () => void) {
+    await this.init(this.onExternalStateChange);
+    this.stopPreview();
+
+    const meta = TRACK_MAP.get(id);
+    if (!meta) {
+      onEnd?.();
+      return;
+    }
+
+    this.previewTrackId = id;
+    this.onPreviewEnd = onEnd;
+    const previewVol = Math.max(0.25, Math.min(1, 0.72 * this.masterVolume));
+
+    if (this.usingWebAudio) {
+      try {
+        const ctx = this.ensureWebContext();
+        if (ctx.state === 'suspended') await ctx.resume();
+        const buffer = await this.loadWebBuffer(meta);
+        if (!buffer || this.previewTrackId !== id) {
+          this.stopPreview();
+          return;
+        }
+        const gain = ctx.createGain();
+        const now = ctx.currentTime;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(previewVol, now + 0.18);
+        gain.connect(ctx.destination);
+
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        src.connect(gain);
+        src.start(0);
+
+        this.previewWebGain = gain;
+        this.previewWebSource = src;
+      } catch {
+        this.stopPreview();
+        return;
+      }
+    } else {
+      try {
+        const player = createAudioPlayer(meta.source);
+        player.loop = true;
+        player.volume = previewVol;
+        player.play();
+        this.previewPlayer = player;
+      } catch {
+        this.stopPreview();
+        return;
+      }
+    }
+
+    this.previewTimer = setTimeout(() => {
+      this.stopPreview();
+    }, durationMs);
+  }
+
+  stopPreview() {
+    if (this.previewTimer) {
+      clearTimeout(this.previewTimer);
+      this.previewTimer = null;
+    }
+
+    if (this.previewWebSource) {
+      try {
+        this.previewWebSource.stop();
+        this.previewWebSource.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.previewWebSource = null;
+    }
+
+    if (this.previewWebGain) {
+      try {
+        this.previewWebGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.previewWebGain = null;
+    }
+
+    if (this.previewPlayer) {
+      try {
+        this.previewPlayer.volume = 0;
+        this.previewPlayer.pause();
+        this.previewPlayer.release();
+      } catch {
+        // Ignore
+      }
+      this.previewPlayer = null;
+    }
+
+    const cb = this.onPreviewEnd;
+    this.onPreviewEnd = undefined;
+    this.previewTrackId = null;
+    cb?.();
   }
 
   private ensureNativePlayer(id: TrackId): AudioPlayer | null {
@@ -709,6 +1049,7 @@ class MixerEngine {
     if (!player) return;
 
     try {
+      player.volume = 0;
       player.pause();
       if (id === this.anchorTrackId && Platform.OS !== 'web' && !isExpoGo) {
         player.clearLockScreenControls?.();
@@ -768,6 +1109,7 @@ class MixerEngine {
     this.isPlaying = true;
     this.suppressAnchorSyncUntil = Date.now() + 800;
     this.applyAllVolumes();
+    this.syncBreatheLoop();
 
     this.players.forEach((p, id) => {
       p.loop = true;
@@ -852,7 +1194,7 @@ class MixerEngine {
 
       const ctx = this.ensureWebContext();
       const gain = ctx.createGain();
-      gain.gain.value = this.trackVolumes[id] ?? 0;
+      gain.gain.value = (this.trackVolumes[id] ?? 0) * this.getBreatheMultiplier(id);
       gain.connect(this.webMasterGain!);
 
       const src = ctx.createBufferSource();
@@ -884,7 +1226,11 @@ class MixerEngine {
 
   private computeEffectiveVolume(id: TrackId): number {
     const vol = this.trackVolumes[id] ?? 0;
-    return Math.max(0, Math.min(1, vol * this.getEffectiveMaster() * this.fadeMultiplier));
+    const mod = this.getBreatheMultiplier(id);
+    return Math.max(
+      0,
+      Math.min(1, vol * mod * this.getEffectiveMaster() * this.fadeMultiplier * this.rampMultiplier)
+    );
   }
 
   private applyAllVolumes() {
@@ -893,10 +1239,11 @@ class MixerEngine {
       this.webMasterGain.gain.setTargetAtTime(
         this.getEffectiveMaster() * this.fadeMultiplier,
         now,
-        0.03
+        0.04
       );
       this.webTrackGains.forEach((gain, id) => {
-        gain.gain.setTargetAtTime(this.trackVolumes[id] ?? 0, now, 0.03);
+        const target = (this.trackVolumes[id] ?? 0) * this.getBreatheMultiplier(id);
+        gain.gain.setTargetAtTime(target, now, 0.08);
       });
       return;
     }
@@ -922,15 +1269,22 @@ class MixerEngine {
     });
   }
 
-  /** Smoothly crossfade active tracks to a new scene over 400ms */
-  transitionToMix(target: Record<TrackId, number>, durationMs = 400) {
+  /** Smoothly crossfade active tracks (including custom uploads) to a new scene over 400ms */
+  transitionToMix(target: Partial<Record<TrackId, number>>, durationMs = 400) {
     if (this.crossfadeInterval) {
       clearInterval(this.crossfadeInterval);
       this.crossfadeInterval = null;
     }
 
+    const allIds = Array.from(
+      new Set([
+        ...(Object.keys(this.trackVolumes) as TrackId[]),
+        ...(Object.keys(target) as TrackId[]),
+      ])
+    );
+
     if (!this.isPlaying) {
-      (Object.keys(target) as TrackId[]).forEach((id) => {
+      allIds.forEach((id) => {
         const nextVol = target[id] ?? 0;
         this.trackVolumes[id] = nextVol;
         if (!this.usingWebAudio && nextVol <= ACTIVE_THRESHOLD) {
@@ -942,7 +1296,7 @@ class MixerEngine {
     }
 
     if (this.usingWebAudio) {
-      (Object.keys(target) as TrackId[]).forEach((id) => {
+      allIds.forEach((id) => {
         const nextVol = target[id] ?? 0;
         this.trackVolumes[id] = nextVol;
         if (nextVol > ACTIVE_THRESHOLD) {
@@ -957,7 +1311,7 @@ class MixerEngine {
 
     // Native crossfade: spin up newly active tracks first
     const start = { ...this.trackVolumes };
-    const involvedIds = (Object.keys(target) as TrackId[]).filter(
+    const involvedIds = allIds.filter(
       (id) => (start[id] ?? 0) > ACTIVE_THRESHOLD || (target[id] ?? 0) > ACTIVE_THRESHOLD
     );
 
@@ -994,7 +1348,6 @@ class MixerEngine {
       if (step >= steps && this.crossfadeInterval) {
         clearInterval(this.crossfadeInterval);
         this.crossfadeInterval = null;
-        // Release muted players so Android decoder pool stays lean
         for (const id of involvedIds) {
           if ((target[id] ?? 0) <= ACTIVE_THRESHOLD) {
             this.releaseNativePlayer(id);
@@ -1006,6 +1359,7 @@ class MixerEngine {
 
   async play(updateLockScreen = true) {
     await this.init(this.onExternalStateChange);
+    this.stopPreview();
     this.cancelFade();
     this.fadeMultiplier = 1;
 
@@ -1023,6 +1377,7 @@ class MixerEngine {
       this.webMasterGain!.gain.linearRampToValueAtTime(this.getEffectiveMaster(), now + 0.25);
 
       await Promise.all(activeIds.map((id) => this.startWebTrack(id)));
+      this.syncBreatheLoop();
 
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
@@ -1042,9 +1397,10 @@ class MixerEngine {
       return;
     }
 
-    // Native expo-audio path (lazy-create only active tracks)
+    // Native expo-audio path with soft 210ms ramp-in
     this.isPlaying = true;
     this.suppressAnchorSyncUntil = Date.now() + 800;
+    this.rampMultiplier = 0.05;
 
     for (const id of activeIds) {
       const player = this.ensureNativePlayer(id);
@@ -1054,6 +1410,9 @@ class MixerEngine {
         player.play();
       }
     }
+
+    this.startSoftRampIn(210);
+    this.syncBreatheLoop();
 
     if (activeIds.length > 0) {
       this.anchorTrackId = activeIds[0];
@@ -1065,6 +1424,7 @@ class MixerEngine {
 
   pause(clearLockScreen = false) {
     this.cancelFade();
+    this.cancelRamp();
     if (this.crossfadeInterval) {
       clearInterval(this.crossfadeInterval);
       this.crossfadeInterval = null;
@@ -1079,6 +1439,7 @@ class MixerEngine {
     }
 
     this.isPlaying = false;
+    this.syncBreatheLoop();
     this.suppressAnchorSyncUntil = Date.now() + 800;
 
     if (this.usingWebAudio) {
@@ -1098,8 +1459,14 @@ class MixerEngine {
       return;
     }
 
+    // Mute right before pause to avoid headphone click
     this.players.forEach((player) => {
-      player.pause();
+      try {
+        player.volume = 0;
+        player.pause();
+      } catch {
+        // Ignore
+      }
     });
 
     if (Platform.OS !== 'web' && !isExpoGo && clearLockScreen && this.anchorTrackId) {
@@ -1125,7 +1492,11 @@ class MixerEngine {
         if (safeVol > ACTIVE_THRESHOLD) {
           const gain = this.webTrackGains.get(id);
           if (gain && this.webCtx) {
-            gain.gain.setTargetAtTime(safeVol, this.webCtx.currentTime, 0.03);
+            gain.gain.setTargetAtTime(
+              safeVol * this.getBreatheMultiplier(id),
+              this.webCtx.currentTime,
+              0.03
+            );
           } else {
             this.startWebTrack(id);
           }
@@ -1136,7 +1507,6 @@ class MixerEngine {
       return;
     }
 
-    // Native lazy-load / auto-release
     if (safeVol <= ACTIVE_THRESHOLD) {
       this.releaseNativePlayer(id);
       return;
@@ -1219,6 +1589,7 @@ class MixerEngine {
   }
 
   release() {
+    this.stopPreview();
     this.pause(true);
     if (this.usingWebAudio) {
       this.webCtx?.close();

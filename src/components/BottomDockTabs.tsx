@@ -102,7 +102,9 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
                 style={styles.miniTitle}
                 numberOfLines={1}
               >
-                {activePreset ? activePreset.name : `${activeTracks.length} layers`}
+                {activePreset
+                  ? activePreset.name
+                  : `${activeTracks.length} ${activeTracks.length === 1 ? 'layer' : 'layers'}`}
               </AppText>
               {(pomoRunning || sleepSecondsLeft !== null) && (
                 <View style={[styles.timerTag, { backgroundColor: `${dominantAccent}22` }]}>

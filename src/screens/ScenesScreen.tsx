@@ -871,7 +871,7 @@ const styles = StyleSheet.create({
   stagePlayOrb: {
     width: 54,
     height: 54,
-    borderRadius: 20,
+    borderRadius: 50,
     alignItems: 'center',
     justifyContent: 'center',
   },

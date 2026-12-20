@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   Animated,
@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Coffee,
   Crown,
+  Headphones,
   Minimize2,
   Moon,
   Pause,
@@ -48,7 +49,8 @@ interface ZenFocusModalProps {
 type DisplayMode = 'auto' | 'clock' | 'timer';
 
 const AUTO_DIM_DELAY_MS = 4000;
-const OPEN_DIM_DELAY_MS = 700;
+const OPEN_DIM_DELAY_MS = 650;
+const USE_NATIVE = Platform.OS !== 'web';
 
 function getClockParts(date: Date, use24Hour: boolean) {
   const rawH = date.getHours();
@@ -74,7 +76,11 @@ export function ZenFocusModal({
   initialCustomize = false,
 }: ZenFocusModalProps) {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
+
+  const [modalSize, setModalSize] = useState({ width: winW, height: winH });
+  const width = modalSize.width;
+  const height = modalSize.height;
   const isWide = width >= 620;
 
   const {
@@ -109,21 +115,34 @@ export function ZenFocusModal({
   const effectiveStyleId =
     selectedPreset?.supporterOnly && !isSupporter ? 'minimal' : rawAod.styleId;
 
-  const aod: AodConfig = { ...rawAod, styleId: effectiveStyleId };
+  const aod: AodConfig = useMemo(
+    () => ({ ...rawAod, styleId: effectiveStyleId }),
+    [
+      rawAod.fontId,
+      rawAod.use24Hour,
+      rawAod.showSeconds,
+      rawAod.showDate,
+      rawAod.showSceneName,
+      rawAod.dimLevel,
+      rawAod.oledShift,
+      rawAod.accentTint,
+      effectiveStyleId,
+    ]
+  );
 
   const hasActiveTimer = pomoRunning || sleepSecondsLeft !== null;
   const showingTimer =
     displayMode === 'timer'
       ? hasActiveTimer
       : displayMode === 'auto'
-      ? hasActiveTimer
-      : false;
+        ? hasActiveTimer
+        : false;
 
   const activeTimerKind: 'pomodoro' | 'sleep' | null = pomoRunning
     ? 'pomodoro'
     : sleepSecondsLeft !== null
-    ? 'sleep'
-    : null;
+      ? 'sleep'
+      : null;
 
   const primaryAccent =
     showingTimer && activeTimerKind === 'pomodoro' && pomoPhase === 'break'
@@ -145,22 +164,21 @@ export function ZenFocusModal({
   }, []);
 
   const enterAodDim = useCallback(
-    (duration = 1200) => {
+    (duration = 1100) => {
       clearDimTimer();
       setIsAwake(false);
-      const useNative = Platform.OS !== 'web';
       Animated.parallel([
         Animated.timing(dimAnim, {
           toValue: 1,
           duration,
           easing: Easing.inOut(Easing.quad),
-          useNativeDriver: useNative,
+          useNativeDriver: USE_NATIVE,
         }),
         Animated.timing(controlsOpacity, {
           toValue: 0,
-          duration: Math.min(500, duration),
+          duration: Math.min(450, duration),
           easing: Easing.out(Easing.quad),
-          useNativeDriver: useNative,
+          useNativeDriver: USE_NATIVE,
         }),
       ]).start();
     },
@@ -171,7 +189,7 @@ export function ZenFocusModal({
     (delay = AUTO_DIM_DELAY_MS) => {
       clearDimTimer();
       dimTimerRef.current = setTimeout(() => {
-        enterAodDim(1200);
+        enterAodDim(1100);
       }, delay);
     },
     [clearDimTimer, enterAodDim]
@@ -179,19 +197,18 @@ export function ZenFocusModal({
 
   const wakeControls = useCallback(() => {
     setIsAwake(true);
-    const useNative = Platform.OS !== 'web';
     Animated.parallel([
       Animated.timing(dimAnim, {
         toValue: 0,
-        duration: 240,
+        duration: 220,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: useNative,
+        useNativeDriver: USE_NATIVE,
       }),
       Animated.timing(controlsOpacity, {
         toValue: 1,
-        duration: 240,
+        duration: 220,
         easing: Easing.out(Easing.quad),
-        useNativeDriver: useNative,
+        useNativeDriver: USE_NATIVE,
       }),
     ]).start();
     scheduleAutoDim(AUTO_DIM_DELAY_MS);
@@ -215,7 +232,6 @@ export function ZenFocusModal({
     }
 
     if (initialCustomize) {
-      // Open directly in live dimmed state with customizer sheet up
       setCustomizeOpen(true);
       setIsAwake(false);
       dimAnim.setValue(1);
@@ -228,7 +244,7 @@ export function ZenFocusModal({
     setIsAwake(false);
 
     dimTimerRef.current = setTimeout(() => {
-      enterAodDim(1400);
+      enterAodDim(1250);
     }, OPEN_DIM_DELAY_MS);
 
     return () => clearDimTimer();
@@ -250,20 +266,19 @@ export function ZenFocusModal({
     return () => clearInterval(id);
   }, [visible]);
 
-  // Optional 60s OLED burn-in pixel-shift (paused while customizing)
+  // Subtle 60s OLED pixel shift (paused while customizing)
   useEffect(() => {
     if (!visible || !aod.oledShift || customizeOpen) {
       shiftX.setValue(0);
       shiftY.setValue(0);
       return;
     }
-    const useNative = Platform.OS !== 'web';
     const offsets = [
       { x: 0, y: 0 },
-      { x: 5, y: -6 },
+      { x: 5, y: -5 },
       { x: -5, y: -4 },
-      { x: 4, y: 6 },
-      { x: -6, y: 4 },
+      { x: 4, y: 5 },
+      { x: -5, y: 4 },
     ];
     let idx = 0;
 
@@ -274,13 +289,13 @@ export function ZenFocusModal({
           toValue: offsets[idx].x,
           duration: 1800,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
+          useNativeDriver: USE_NATIVE,
         }),
         Animated.timing(shiftY, {
           toValue: offsets[idx].y,
           duration: 1800,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: useNative,
+          useNativeDriver: USE_NATIVE,
         }),
       ]).start();
     }, 60000);
@@ -318,16 +333,14 @@ export function ZenFocusModal({
   const openCustomizer = () => {
     haptics.tick();
     clearDimTimer();
-    setIsLandscape(false);
     setCustomizeOpen(true);
-    // Dim to actual AOD brightness so user sees true brightness & face live
-    enterAodDim(300);
+    enterAodDim(260);
   };
 
   const closeCustomizer = () => {
     haptics.tick();
     setCustomizeOpen(false);
-    enterAodDim(500);
+    enterAodDim(450);
   };
 
   const handleProUnlockNotice = () => {
@@ -342,7 +355,7 @@ export function ZenFocusModal({
       return;
     }
     if (isAwake) {
-      enterAodDim(500);
+      enterAodDim(450);
     } else {
       haptics.tick();
       wakeControls();
@@ -363,7 +376,7 @@ export function ZenFocusModal({
   const toggleLandscape = () => {
     haptics.tick();
     setIsLandscape((prev) => !prev);
-    scheduleAutoDim();
+    if (!customizeOpen) scheduleAutoDim();
   };
 
   const { hh, mm, ss, meridiem } = getClockParts(now, aod.use24Hour);
@@ -376,32 +389,300 @@ export function ZenFocusModal({
     activeTimerKind === 'pomodoro'
       ? pomoProgress
       : activeTimerKind === 'sleep'
-      ? sleepProgress
-      : 0;
+        ? sleepProgress
+        : 0;
 
   const sceneLabel = activePreset
     ? activePreset.name
-    : activeTracks.length > 0
-    ? `${activeTracks.length} sounds`
-    : 'Quiet Space';
+    : activeTracks.length === 1
+      ? activeTracks[0].name
+      : activeTracks.length > 1
+        ? `${activeTracks.length} Sound Layers`
+        : 'Quiet Space';
+
+  const layerSummary = useMemo(() => {
+    if (activeTracks.length === 0) return null;
+    const names = activeTracks.slice(0, 2).map((t) => t.name);
+    const extra = activeTracks.length > 2 ? ` +${activeTracks.length - 2}` : '';
+    return `${names.join(' · ')}${extra}`;
+  }, [activeTracks]);
 
   const clockColor =
-    aod.accentTint || aod.styleId === 'neon_pulse'
-      ? primaryAccent
-      : '#f4f4f5';
+    aod.accentTint || aod.styleId === 'neon_pulse' ? primaryAccent : '#f4f4f5';
 
+  const calibratedDim = Math.max(0.4, Math.min(0.92, aod.dimLevel));
   const aodClockOpacity = dimAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.95, aod.dimLevel],
+    outputRange: [0.98, calibratedDim],
   });
 
   const aodMetaOpacity = dimAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.75, Math.max(0.22, aod.dimLevel - 0.1)],
+    outputRange: [0.82, Math.max(0.32, calibratedDim * 0.78)],
   });
 
   const stageWidth = isLandscape ? height : width;
   const stageHeight = isLandscape ? width : height;
+
+  // Match AodCustomizerModal's exact panel footprint
+  const portraitSheetH = Math.max(300, Math.round(stageHeight * 0.56));
+  const landscapeDrawerW = Math.max(264, Math.min(Math.round(stageWidth * 0.46), 370));
+
+  const portraitPreviewH = Math.max(150, stageHeight - portraitSheetH);
+  const landscapeLeftPad = Math.max(insets.bottom, 20);
+  const landscapePreviewW = Math.max(180, stageWidth - landscapeDrawerW);
+
+  const isLandscapeCustomizing = customizeOpen && isLandscape;
+
+  // Use side-by-side StandBy Desk layout in landscape when NOT customizing
+  const useLandscapeSplit =
+    isLandscape &&
+    !customizeOpen &&
+    (aod.styleId === 'halo_ring' ||
+      aod.styleId === 'astral_dot' ||
+      aod.styleId === 'stacked');
+
+  const clockMaxWidth = isLandscapeCustomizing
+    ? Math.max(160, landscapePreviewW - landscapeLeftPad - 28)
+    : customizeOpen
+      ? Math.min(stageWidth - 44, 360)
+      : useLandscapeSplit
+        ? Math.min(stageWidth * 0.46, 300)
+        : isLandscape
+          ? Math.min(stageWidth - 96, 560)
+          : Math.min(stageWidth - 44, 460);
+
+  const clockMaxHeight = isLandscapeCustomizing
+    ? Math.max(120, stageHeight - 96)
+    : customizeOpen
+      ? Math.max(115, portraitPreviewH - Math.max(insets.top, 16) - 68)
+      : isLandscape
+        ? Math.max(150, stageHeight - 132)
+        : Math.min(stageHeight * 0.46, 320);
+
+  const renderInfoBlock = (align: 'center' | 'left') => (
+    <Animated.View
+      style={[
+        styles.metaWrap,
+        align === 'left' && styles.metaWrapLeft,
+        { opacity: aodMetaOpacity },
+      ]}
+    >
+      {(aod.showSceneName || showingTimer) && (
+        <View style={[styles.aodHeaderRow, align === 'left' && { justifyContent: 'flex-start' }]}>
+          {showingTimer && activeTimerKind === 'pomodoro' ? (
+            pomoPhase === 'work' ? (
+              <Timer size={12} color={primaryAccent} />
+            ) : (
+              <Coffee size={12} color={primaryAccent} />
+            )
+          ) : showingTimer && activeTimerKind === 'sleep' ? (
+            <Moon size={12} color={primaryAccent} />
+          ) : (
+            <View
+              style={[
+                styles.liveDot,
+                { backgroundColor: isPlaying ? primaryAccent : '#52525b' },
+              ]}
+            />
+          )}
+          <AppText variant="eyebrow" weight="bold" color="#d4d4d8" style={styles.aodLabel}>
+            {showingTimer
+              ? activeTimerKind === 'pomodoro'
+                ? pomoPhase === 'work'
+                  ? 'FOCUS SESSION'
+                  : 'BREAK TIME'
+                : 'SLEEP TIMER'
+              : aod.styleId === 'cyber_matrix'
+                ? `[ ${sceneLabel.toUpperCase()} ]`
+                : sceneLabel.toUpperCase()}
+          </AppText>
+        </View>
+      )}
+
+      {aod.showDate && (
+        <AppText variant="body" weight="medium" color="#a1a1aa" style={styles.dateLine}>
+          {aod.styleId === 'cyber_matrix'
+            ? `// ${formatDateLine(now).toUpperCase()}`
+            : formatDateLine(now)}
+        </AppText>
+      )}
+
+      {showingTimer && (
+        <View style={[styles.progressTrack, align === 'left' && { maxWidth: 180 }]}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${timerProgress * 100}%`,
+                backgroundColor: primaryAccent,
+              },
+            ]}
+          />
+        </View>
+      )}
+
+      {!showingTimer && hasActiveTimer && !customizeOpen && (
+        <View style={styles.bgTimerPill}>
+          {activeTimerKind === 'pomodoro' ? (
+            <Timer size={11} color={primaryAccent} />
+          ) : (
+            <Moon size={11} color={primaryAccent} />
+          )}
+          <AppText variant="numeric" color={primaryAccent} style={{ fontSize: 11 }}>
+            {timerFormatted}
+          </AppText>
+        </View>
+      )}
+
+      {!customizeOpen && aod.showSceneName && (
+        <View style={styles.subInfoRow}>
+          {!isPlaying ? (
+            <AppText variant="caption" weight="medium" color="#71717a" style={styles.pausedTag}>
+              PAUSED
+            </AppText>
+          ) : layerSummary && activePreset ? (
+            <>
+              <Headphones size={11} color="#71717a" />
+              <AppText variant="caption" color="#71717a" style={{ fontSize: 11 }} numberOfLines={1}>
+                {layerSummary}
+              </AppText>
+            </>
+          ) : null}
+        </View>
+      )}
+    </Animated.View>
+  );
+
+  const renderStackedPreview = () => (
+    <>
+      {(aod.showSceneName || showingTimer) && (
+        <Animated.View style={[styles.aodHeaderRow, { opacity: aodMetaOpacity }]}>
+          {showingTimer && activeTimerKind === 'pomodoro' ? (
+            pomoPhase === 'work' ? (
+              <Timer size={12} color={primaryAccent} />
+            ) : (
+              <Coffee size={12} color={primaryAccent} />
+            )
+          ) : showingTimer && activeTimerKind === 'sleep' ? (
+            <Moon size={12} color={primaryAccent} />
+          ) : (
+            <View
+              style={[
+                styles.liveDot,
+                { backgroundColor: isPlaying ? primaryAccent : '#52525b' },
+              ]}
+            />
+          )}
+          <AppText variant="eyebrow" weight="bold" color="#d4d4d8" style={styles.aodLabel}>
+            {showingTimer
+              ? activeTimerKind === 'pomodoro'
+                ? pomoPhase === 'work'
+                  ? 'FOCUS'
+                  : 'BREAK'
+                : 'SLEEP'
+              : aod.styleId === 'cyber_matrix'
+                ? `[ ${sceneLabel.toUpperCase()} ]`
+                : sceneLabel.toUpperCase()}
+          </AppText>
+        </Animated.View>
+      )}
+
+      <Pressable onPress={cycleDisplayMode} style={styles.clockPressable}>
+        <Animated.View style={{ opacity: aodClockOpacity }}>
+          <AodClockFace
+            aod={aod}
+            hh={hh}
+            mm={mm}
+            ss={ss}
+            meridiem={meridiem}
+            showingTimer={showingTimer}
+            timerFormatted={timerFormatted}
+            timerProgress={timerProgress}
+            primaryAccent={primaryAccent}
+            clockColor={clockColor}
+            isPlaying={isPlaying}
+            isWide={isWide || (isLandscape && !customizeOpen)}
+            isLandscape={isLandscape}
+            maxWidth={clockMaxWidth}
+            maxHeight={clockMaxHeight}
+          />
+        </Animated.View>
+      </Pressable>
+
+      {aod.styleId === 'classic_serif' && (
+        <Animated.View
+          style={[
+            styles.styleDivider,
+            {
+              opacity: aodMetaOpacity,
+              backgroundColor: 'rgba(255,255,255,0.2)',
+            },
+          ]}
+        />
+      )}
+
+      <Animated.View style={[styles.metaWrap, { opacity: aodMetaOpacity }]}>
+        {showingTimer ? (
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${timerProgress * 100}%`,
+                  backgroundColor: primaryAccent,
+                },
+              ]}
+            />
+          </View>
+        ) : (
+          <View style={styles.inlineFooterRow}>
+            {aod.showDate && (
+              <AppText variant="body" weight="medium" color="#a1a1aa" style={styles.dateLine}>
+                {aod.styleId === 'cyber_matrix'
+                  ? `// ${formatDateLine(now).toUpperCase()}`
+                  : formatDateLine(now)}
+              </AppText>
+            )}
+            {hasActiveTimer && !customizeOpen && (
+              <View style={styles.bgTimerPill}>
+                {activeTimerKind === 'pomodoro' ? (
+                  <Timer size={10} color={primaryAccent} />
+                ) : (
+                  <Moon size={10} color={primaryAccent} />
+                )}
+                <AppText variant="numeric" color={primaryAccent} style={{ fontSize: 11 }}>
+                  {timerFormatted}
+                </AppText>
+              </View>
+            )}
+          </View>
+        )}
+
+        {!customizeOpen && (
+          <View style={styles.subInfoRow}>
+            {!isPlaying ? (
+              <AppText variant="caption" weight="medium" color="#71717a" style={styles.pausedTag}>
+                PAUSED
+              </AppText>
+            ) : aod.showSceneName && layerSummary && activePreset ? (
+              <>
+                <Headphones size={11} color="#71717a" />
+                <AppText
+                  variant="caption"
+                  color="#71717a"
+                  style={{ fontSize: 11 }}
+                  numberOfLines={1}
+                >
+                  {layerSummary}
+                </AppText>
+              </>
+            ) : null}
+          </View>
+        )}
+      </Animated.View>
+    </>
+  );
 
   return (
     <Modal
@@ -415,321 +696,346 @@ export function ZenFocusModal({
         else onClose();
       }}
     >
-      <View style={[styles.root, { width, height }]}>
+      <View
+        style={styles.root}
+        onLayout={(e) => {
+          const { width: w, height: h } = e.nativeEvent.layout;
+          if (w > 0 && h > 0) {
+            setModalSize((prev) =>
+              Math.abs(prev.width - w) > 1 || Math.abs(prev.height - h) > 1
+                ? { width: w, height: h }
+                : prev
+            );
+          }
+        }}
+      >
         <StatusBar hidden={visible} barStyle="light-content" backgroundColor="#000000" />
 
         {/* Rotatable Stage Container */}
         <View
           style={[
             styles.stageContainer,
-            {
-              width: stageWidth,
-              height: stageHeight,
-              paddingTop: isLandscape ? 16 : Math.max(insets.top, 20),
-              paddingBottom: isLandscape ? 18 : Math.max(insets.bottom, 26),
-              paddingLeft: isLandscape ? Math.max(insets.bottom, 24) : 22,
-              paddingRight: isLandscape ? Math.max(insets.top, 24) : 22,
-              transform: [{ rotate: isLandscape ? '90deg' : '0deg' }],
-            },
+            isLandscapeCustomizing
+              ? {
+                  width: stageWidth,
+                  height: stageHeight,
+                  flexDirection: 'row',
+                  alignItems: 'stretch',
+                  justifyContent: 'space-between',
+                  padding: 0,
+                  transform: [{ rotate: '90deg' }],
+                }
+              : {
+                  width: stageWidth,
+                  height: stageHeight,
+                  paddingTop: customizeOpen
+                    ? Math.max(insets.top, 14)
+                    : isLandscape
+                      ? 14
+                      : Math.max(insets.top, 18),
+                  paddingBottom: customizeOpen
+                    ? 0
+                    : isLandscape
+                      ? 14
+                      : Math.max(insets.bottom, 22),
+                  paddingLeft: isLandscape ? Math.max(insets.bottom, 22) : 20,
+                  paddingRight: isLandscape ? Math.max(insets.top, 22) : 20,
+                  transform: [{ rotate: isLandscape ? '90deg' : '0deg' }],
+                },
           ]}
         >
-          {/* Neon Glow Pro OLED Edge-Lighting Frame */}
+          {/* Neon Glow Pro Subtle Edge Frame */}
           {aod.styleId === 'neon_pulse' && (
             <Animated.View
               pointerEvents="none"
               style={[
                 StyleSheet.absoluteFill,
                 {
-                  borderWidth: 2,
+                  borderWidth: 1.5,
                   borderRadius: 34,
                   borderColor: primaryAccent,
                   opacity: dimAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0.45, Math.max(0.18, aod.dimLevel * 0.55)],
+                    outputRange: [0.42, Math.max(0.2, calibratedDim * 0.42)],
                   }),
                 },
               ]}
             />
           )}
 
-          {/* Full-stage tap target to wake / re-dim */}
-          <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropTap} />
+          {isLandscapeCustomizing ? (
+            /* TRUE 2-PANE LANDSCAPE CUSTOMIZER: Preview strictly on Left, Modal strictly on Right */
+            <>
+              <View
+                style={[
+                  styles.landscapeCustomLeftPane,
+                  { paddingLeft: landscapeLeftPad, paddingRight: 16 },
+                ]}
+              >
+                <Pressable style={StyleSheet.absoluteFill} onPress={closeCustomizer} />
+                <View style={styles.landscapePreviewCenter} pointerEvents="box-none">
+                  {renderStackedPreview()}
+                </View>
 
-          <View
-            style={[styles.inner, isLandscape && styles.innerLandscape]}
-            pointerEvents="box-none"
-          >
-            {/* Top Bar (wake-on-tap only) */}
-            <Animated.View
-              style={[styles.topBar, { opacity: controlsOpacity }]}
-              pointerEvents={isAwake && !customizeOpen ? 'box-none' : 'none'}
-            >
-              <AppText variant="caption" weight="medium" color="#52525b">
-                Tap to dim
-              </AppText>
-
-              <View style={styles.topBtns}>
-                <Pressable
-                  onPress={openCustomizer}
-                  style={({ pressed }) => [
-                    styles.iconCircle,
-                    { backgroundColor: theme.card },
-                    pressed && { opacity: 0.75 },
-                  ]}
-                  accessibilityLabel="Customize AOD screen"
-                >
-                  <SlidersHorizontal size={16} color={primaryAccent} />
-                </Pressable>
-
-                <Pressable
-                  onPress={toggleLandscape}
-                  style={({ pressed }) => [
-                    styles.iconCircle,
-                    {
-                      backgroundColor: isLandscape ? `${primaryAccent}22` : theme.card,
-                      borderColor: isLandscape
-                        ? `${primaryAccent}66`
-                        : 'rgba(255,255,255,0.08)',
-                    },
-                    pressed && { opacity: 0.75 },
-                  ]}
-                  accessibilityLabel={
-                    isLandscape ? 'Switch to portrait mode' : 'Switch to landscape desk mode'
-                  }
-                >
-                  <RotateCw
-                    size={16}
-                    color={isLandscape ? primaryAccent : '#e2e8f0'}
-                  />
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    haptics.tick();
-                    onClose();
-                  }}
-                  style={({ pressed }) => [
-                    styles.iconCircle,
-                    { backgroundColor: theme.card },
-                    pressed && { opacity: 0.75 },
-                  ]}
-                  accessibilityLabel="Close Zen Focus mode"
-                >
-                  <Minimize2 size={17} color="#e2e8f0" />
-                </Pressable>
-              </View>
-            </Animated.View>
-
-            {/* Pure AOD Centerpiece (shifts cleanly into upper window while customizing) */}
-            <Animated.View
-              pointerEvents="box-none"
-              style={[
-                styles.centerStage,
-                customizeOpen && styles.centerStageCustomizing,
-                { transform: [{ translateX: shiftX }, { translateY: shiftY }] },
-              ]}
-            >
-              {(aod.showSceneName || showingTimer) && (
-                <Animated.View style={[styles.aodHeaderRow, { opacity: aodMetaOpacity }]}>
-                  {showingTimer && activeTimerKind === 'pomodoro' ? (
-                    pomoPhase === 'work' ? (
-                      <Timer size={12} color={primaryAccent} />
-                    ) : (
-                      <Coffee size={12} color={primaryAccent} />
-                    )
-                  ) : showingTimer && activeTimerKind === 'sleep' ? (
-                    <Moon size={12} color={primaryAccent} />
-                  ) : null}
-                  <AppText variant="eyebrow" weight="bold" color="#a1a1aa" style={styles.aodLabel}>
-                    {showingTimer
-                      ? activeTimerKind === 'pomodoro'
-                        ? pomoPhase === 'work'
-                          ? 'FOCUS'
-                          : 'BREAK'
-                        : 'SLEEP'
-                      : aod.styleId === 'cyber_matrix'
-                      ? `[ ${sceneLabel.toUpperCase()} ]`
-                      : sceneLabel.toUpperCase()}
-                  </AppText>
-                </Animated.View>
-              )}
-
-              <Pressable onPress={cycleDisplayMode} style={styles.clockPressable}>
-                <Animated.View style={{ opacity: aodClockOpacity }}>
-                  <AodClockFace
-                    aod={aod}
-                    hh={hh}
-                    mm={mm}
-                    ss={ss}
-                    meridiem={meridiem}
-                    showingTimer={showingTimer}
-                    timerFormatted={timerFormatted}
-                    timerProgress={timerProgress}
-                    primaryAccent={primaryAccent}
-                    clockColor={clockColor}
-                    isPlaying={isPlaying}
-                    isWide={isWide || isLandscape}
-                  />
-                </Animated.View>
-              </Pressable>
-
-              {aod.styleId === 'classic_serif' && (
-                <Animated.View
-                  style={[
-                    styles.styleDivider,
-                    {
-                      opacity: aodMetaOpacity,
-                      backgroundColor: 'rgba(255,255,255,0.2)',
-                    },
-                  ]}
-                />
-              )}
-
-              <Animated.View style={[styles.metaWrap, { opacity: aodMetaOpacity }]}>
-                {showingTimer ? (
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        {
-                          width: `${timerProgress * 100}%`,
-                          backgroundColor: primaryAccent,
-                        },
-                      ]}
-                    />
-                  </View>
-                ) : aod.showDate ? (
-                  <AppText variant="body" weight="medium" color="#a1a1aa" style={styles.dateLine}>
-                    {aod.styleId === 'cyber_matrix'
-                      ? `// ${formatDateLine(now).toUpperCase()}`
-                      : formatDateLine(now)}
-                  </AppText>
-                ) : null}
-
-                {!isPlaying && !customizeOpen && (
-                  <AppText
-                    variant="caption"
-                    weight="medium"
-                    color="#52525b"
-                    style={styles.pausedTag}
-                  >
-                    Paused
-                  </AppText>
-                )}
-              </Animated.View>
-            </Animated.View>
-
-            {/* Bottom Controls (wake-on-tap only) */}
-            <Animated.View
-              style={[
-                styles.bottomControls,
-                isLandscape && styles.bottomControlsLandscape,
-                { opacity: controlsOpacity },
-              ]}
-              pointerEvents={isAwake && !customizeOpen ? 'box-none' : 'none'}
-            >
-              <View style={styles.actionRow}>
-                <Pressable
-                  onPress={() => {
-                    haptics.light();
-                    togglePlay();
-                    scheduleAutoDim();
-                  }}
-                  style={({ pressed }) => [
-                    styles.playOrb,
-                    isLandscape && styles.playOrbCompact,
-                    { backgroundColor: primaryAccent },
-                    pressed && { transform: [{ scale: 0.93 }] },
-                  ]}
-                  accessibilityLabel={isPlaying ? 'Pause soundscape' : 'Play soundscape'}
-                >
-                  {isPlaying ? (
-                    <Pause size={isLandscape ? 19 : 22} color="#0D0D0F" fill="#0D0D0F" />
-                  ) : (
-                    <Play
-                      size={isLandscape ? 19 : 22}
-                      color="#0D0D0F"
-                      fill="#0D0D0F"
-                      style={{ marginLeft: 2 }}
-                    />
-                  )}
-                </Pressable>
-
-                {showingTimer && activeTimerKind === 'pomodoro' && (
-                  <Pressable
-                    onPress={() => {
-                      haptics.tick();
-                      togglePomo();
-                      scheduleAutoDim();
-                    }}
-                    style={[styles.pomoTogglePill, { backgroundColor: theme.card }]}
-                  >
-                    <Timer size={13} color={primaryAccent} />
-                    <AppText variant="caption" weight="bold" color="#cbd5e1">
-                      {pomoRunning ? 'Pause Timer' : 'Resume Timer'}
+                {unlockNotice && (
+                  <View style={[styles.unlockToast, { top: 14 }]}>
+                    <Crown size={14} color="#FACC15" />
+                    <AppText variant="caption" weight="bold" color="#ffffff">
+                      Unlock Pro AODs in Settings
                     </AppText>
-                  </Pressable>
+                  </View>
                 )}
               </View>
+
+              <AodCustomizerModal
+                visible={customizeOpen}
+                asOverlay
+                isLandscape
+                onToggleLandscape={toggleLandscape}
+                viewportWidth={stageWidth}
+                viewportHeight={stageHeight}
+                onClose={closeCustomizer}
+                onRequestUnlock={handleProUnlockNotice}
+              />
+            </>
+          ) : (
+            /* PORTRAIT (NORMAL & CUSTOMIZING) + LANDSCAPE NORMAL */
+            <>
+              <Pressable style={StyleSheet.absoluteFill} onPress={handleBackdropTap} />
 
               <View
                 style={[
-                  styles.volumeDock,
-                  isLandscape && styles.volumeDockLandscape,
-                  { backgroundColor: theme.card },
+                  styles.inner,
+                  isLandscape && styles.innerLandscape,
+                  customizeOpen && { justifyContent: 'flex-start' },
                 ]}
+                pointerEvents="box-none"
               >
-                <Pressable
-                  onPress={() => {
-                    haptics.tick();
-                    setMasterVolume(masterVol === 0 ? 0.85 : 0);
-                    scheduleAutoDim();
-                  }}
-                  hitSlop={8}
+                {!customizeOpen && (
+                  <Animated.View
+                    style={[styles.topBar, { opacity: controlsOpacity }]}
+                    pointerEvents={isAwake ? 'box-none' : 'none'}
+                  >
+                    <AppText variant="caption" weight="medium" color="#71717a">
+                      {hasActiveTimer ? 'Tap clock to switch view' : 'Tap anywhere to dim'}
+                    </AppText>
+
+                    <View style={styles.topBtns}>
+                      <Pressable
+                        onPress={openCustomizer}
+                        style={({ pressed }) => [
+                          styles.iconCircle,
+                          { backgroundColor: theme.card },
+                          pressed && { opacity: 0.75 },
+                        ]}
+                        accessibilityLabel="Customize AOD screen"
+                      >
+                        <SlidersHorizontal size={16} color={primaryAccent} />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={toggleLandscape}
+                        style={({ pressed }) => [
+                          styles.iconCircle,
+                          {
+                            backgroundColor: isLandscape ? `${primaryAccent}22` : theme.card,
+                            borderColor: isLandscape
+                              ? `${primaryAccent}66`
+                              : 'rgba(255,255,255,0.08)',
+                          },
+                          pressed && { opacity: 0.75 },
+                        ]}
+                        accessibilityLabel={
+                          isLandscape ? 'Switch to portrait mode' : 'Switch to landscape desk mode'
+                        }
+                      >
+                        <RotateCw size={16} color={isLandscape ? primaryAccent : '#e2e8f0'} />
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => {
+                          haptics.tick();
+                          onClose();
+                        }}
+                        style={({ pressed }) => [
+                          styles.iconCircle,
+                          { backgroundColor: theme.card },
+                          pressed && { opacity: 0.75 },
+                        ]}
+                        accessibilityLabel="Close Zen Focus mode"
+                      >
+                        <Minimize2 size={17} color="#e2e8f0" />
+                      </Pressable>
+                    </View>
+                  </Animated.View>
+                )}
+
+                <Animated.View
+                  pointerEvents="box-none"
+                  style={[
+                    styles.centerStage,
+                    useLandscapeSplit && styles.centerStageLandscapeSplit,
+                    customizeOpen && {
+                      flex: 0,
+                      height: Math.max(140, portraitPreviewH - Math.max(insets.top, 14)),
+                      justifyContent: 'center',
+                    },
+                    { transform: [{ translateX: shiftX }, { translateY: shiftY }] },
+                  ]}
                 >
-                  {masterVol === 0 ? (
-                    <VolumeX size={16} color="#64748b" />
+                  {useLandscapeSplit ? (
+                    <>
+                      <Pressable onPress={cycleDisplayMode} style={styles.clockPressable}>
+                        <Animated.View style={{ opacity: aodClockOpacity }}>
+                          <AodClockFace
+                            aod={aod}
+                            hh={hh}
+                            mm={mm}
+                            ss={ss}
+                            meridiem={meridiem}
+                            showingTimer={showingTimer}
+                            timerFormatted={timerFormatted}
+                            timerProgress={timerProgress}
+                            primaryAccent={primaryAccent}
+                            clockColor={clockColor}
+                            isPlaying={isPlaying}
+                            isWide={true}
+                            isLandscape={true}
+                            maxWidth={clockMaxWidth}
+                            maxHeight={clockMaxHeight}
+                          />
+                        </Animated.View>
+                      </Pressable>
+
+                      <View style={styles.landscapeInfoCol}>{renderInfoBlock('left')}</View>
+                    </>
                   ) : (
-                    <Volume2 size={16} color={primaryAccent} />
+                    renderStackedPreview()
                   )}
-                </Pressable>
-                <View style={{ flex: 1 }}>
-                  <TactileFader
-                    value={masterVol}
-                    accent={primaryAccent}
-                    height={24}
-                    onChange={(v) => {
-                      setMasterVolume(v);
-                      scheduleAutoDim();
-                    }}
-                    accessibilityLabel="Master volume"
-                  />
-                </View>
-                <AppText variant="numeric" color="#94a3b8" style={styles.volPct}>
-                  {Math.round(masterVol * 100)}%
-                </AppText>
+                </Animated.View>
+
+                {!customizeOpen && (
+                  <Animated.View
+                    style={[
+                      styles.bottomControls,
+                      isLandscape && styles.bottomControlsLandscape,
+                      { opacity: controlsOpacity },
+                    ]}
+                    pointerEvents={isAwake ? 'box-none' : 'none'}
+                  >
+                    <View style={styles.actionRow}>
+                      <Pressable
+                        onPress={() => {
+                          haptics.light();
+                          togglePlay();
+                          scheduleAutoDim();
+                        }}
+                        style={({ pressed }) => [
+                          styles.playOrb,
+                          isLandscape && styles.playOrbCompact,
+                          { backgroundColor: primaryAccent },
+                          pressed && { transform: [{ scale: 0.93 }] },
+                        ]}
+                        accessibilityLabel={isPlaying ? 'Pause soundscape' : 'Play soundscape'}
+                      >
+                        {isPlaying ? (
+                          <Pause size={isLandscape ? 18 : 22} color="#0D0D0F" fill="#0D0D0F" />
+                        ) : (
+                          <Play
+                            size={isLandscape ? 18 : 22}
+                            color="#0D0D0F"
+                            fill="#0D0D0F"
+                            style={{ marginLeft: 2 }}
+                          />
+                        )}
+                      </Pressable>
+
+                      {showingTimer && activeTimerKind === 'pomodoro' && (
+                        <Pressable
+                          onPress={() => {
+                            haptics.tick();
+                            togglePomo();
+                            scheduleAutoDim();
+                          }}
+                          style={[styles.pomoTogglePill, { backgroundColor: theme.card }]}
+                        >
+                          <Timer size={13} color={primaryAccent} />
+                          <AppText variant="caption" weight="bold" color="#cbd5e1">
+                            {pomoRunning ? 'Pause Timer' : 'Resume Timer'}
+                          </AppText>
+                        </Pressable>
+                      )}
+                    </View>
+
+                    <View
+                      style={[
+                        styles.volumeDock,
+                        isLandscape && styles.volumeDockLandscape,
+                        { backgroundColor: theme.card },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          haptics.tick();
+                          setMasterVolume(masterVol === 0 ? 0.85 : 0);
+                          scheduleAutoDim();
+                        }}
+                        hitSlop={8}
+                      >
+                        {masterVol === 0 ? (
+                          <VolumeX size={16} color="#64748b" />
+                        ) : (
+                          <Volume2 size={16} color={primaryAccent} />
+                        )}
+                      </Pressable>
+                      <View style={{ flex: 1 }}>
+                        <TactileFader
+                          value={masterVol}
+                          accent={primaryAccent}
+                          height={24}
+                          onChange={(v) => {
+                            setMasterVolume(v);
+                            scheduleAutoDim();
+                          }}
+                          accessibilityLabel="Master volume"
+                        />
+                      </View>
+                      <AppText variant="numeric" color="#94a3b8" style={styles.volPct}>
+                        {Math.round(masterVol * 100)}%
+                      </AppText>
+                    </View>
+                  </Animated.View>
+                )}
               </View>
-            </Animated.View>
-          </View>
+
+              {unlockNotice && (
+                <View
+                  style={[
+                    styles.unlockToast,
+                    { top: isLandscape ? 14 : Math.max(insets.top, 16) + 8 },
+                  ]}
+                >
+                  <Crown size={14} color="#FACC15" />
+                  <AppText variant="caption" weight="bold" color="#ffffff">
+                    Unlock Pro AODs with a Supporter Code in Settings
+                  </AppText>
+                </View>
+              )}
+
+              {/* Portrait bottom-sheet Customizer */}
+              <AodCustomizerModal
+                visible={customizeOpen}
+                asOverlay
+                isLandscape={false}
+                onToggleLandscape={toggleLandscape}
+                viewportWidth={stageWidth}
+                viewportHeight={stageHeight}
+                onClose={closeCustomizer}
+                onRequestUnlock={handleProUnlockNotice}
+              />
+            </>
+          )}
         </View>
-
-        {/* Inline Pro Unlock Notice */}
-        {unlockNotice && (
-          <View style={[styles.unlockToast, { top: Math.max(insets.top, 20) + 8 }]}>
-            <Crown size={14} color="#FACC15" />
-            <AppText variant="caption" weight="bold" color="#ffffff">
-              Unlock Pro AODs with a Supporter Code in Settings
-            </AppText>
-          </View>
-        )}
-
-        {/* Live AOD Customizer Sheet (rendered in-place over the live AOD) */}
-        <AodCustomizerModal
-          visible={customizeOpen}
-          asOverlay
-          onClose={closeCustomizer}
-          onRequestUnlock={handleProUnlockNotice}
-        />
       </View>
     </Modal>
   );
@@ -748,6 +1054,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  landscapeCustomLeftPane: {
+    flex: 1,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  landscapePreviewCenter: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
   inner: {
     flex: 1,
     width: '100%',
@@ -755,13 +1074,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   innerLandscape: {
-    maxWidth: 820,
+    maxWidth: 860,
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 40,
+    minHeight: 38,
     zIndex: 10,
   },
   topBtns: {
@@ -770,9 +1089,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
@@ -784,14 +1103,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
   },
-  centerStageCustomizing: {
-    justifyContent: 'flex-start',
-    paddingTop: 12,
+  centerStageLandscapeSplit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 36,
+  },
+  landscapeInfoCol: {
+    maxWidth: 260,
+    justifyContent: 'center',
   },
   aodHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 7,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   aodLabel: {
     fontSize: 11,
@@ -799,30 +1130,56 @@ const styles = StyleSheet.create({
   },
   clockPressable: {
     alignItems: 'center',
+    justifyContent: 'center',
   },
   styleDivider: {
-    width: 64,
-    height: 2,
+    width: 56,
+    height: 1.5,
     borderRadius: 99,
     marginVertical: 2,
   },
   metaWrap: {
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
     width: '100%',
-    maxWidth: 190,
-    marginTop: 2,
+    maxWidth: 260,
+  },
+  metaWrapLeft: {
+    alignItems: 'flex-start',
+    gap: 9,
+  },
+  inlineFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  bgTimerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  subInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 16,
   },
   dateLine: {
-    fontSize: 14,
+    fontSize: 13.5,
     letterSpacing: 0.4,
   },
   pausedTag: {
-    fontSize: 11,
-    letterSpacing: 1,
+    fontSize: 10,
+    letterSpacing: 1.6,
   },
   progressTrack: {
     width: '100%',
+    maxWidth: 200,
     height: 2.5,
     borderRadius: 99,
     backgroundColor: 'rgba(255,255,255,0.12)',
@@ -834,7 +1191,7 @@ const styles = StyleSheet.create({
   },
   bottomControls: {
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
     zIndex: 10,
   },
   bottomControlsLandscape: {
@@ -849,23 +1206,23 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   playOrb: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playOrbCompact: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
   pomoTogglePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: 99,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
@@ -877,7 +1234,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderRadius: 99,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
@@ -894,6 +1251,7 @@ const styles = StyleSheet.create({
   unlockToast: {
     position: 'absolute',
     zIndex: 60,
+    elevation: 30,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

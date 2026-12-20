@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
-import {
-  getAodFontStyle,
-  type AodConfig,
-} from '../constants/mixerData';
+import { Animated, Easing, Platform, StyleSheet, type TextStyle, View } from 'react-native';
+import Svg, { Circle, Line } from 'react-native-svg';
+import { FONTS, type AodConfig, type AodFontId } from '../constants/mixerData';
 import { AppText } from './AppText';
 
 export interface AodClockFaceProps {
@@ -19,12 +17,46 @@ export interface AodClockFaceProps {
   clockColor: string;
   isPlaying: boolean;
   isWide: boolean;
+  isLandscape?: boolean;
+  maxWidth?: number;
+  maxHeight?: number;
 }
 
 const USE_NATIVE = Platform.OS !== 'web';
 
-/** 5x7 LED Dot-Matrix bitmaps for Nothing-OS / LED AOD style */
-const DOT_MATRIX_FONT: Record<string, string[]> = {
+/** Shared lighter typography resolver (overrides AppText display's ExtraBold on Android/iOS) */
+export function resolveAodFontStyle(fontId: AodFontId): TextStyle {
+  switch (fontId) {
+    case 'mono':
+      return {
+        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+        fontWeight: '400',
+        letterSpacing: -1.5,
+      };
+    case 'serif':
+      return {
+        fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+        fontWeight: '400',
+        letterSpacing: -1,
+      };
+    case 'condensed':
+      return {
+        fontFamily: FONTS.semiBold,
+        fontWeight: '600',
+        letterSpacing: -3.2,
+      };
+    case 'sans':
+    default:
+      return {
+        fontFamily: FONTS.regular,
+        fontWeight: '400',
+        letterSpacing: -2.6,
+      };
+  }
+}
+
+/** 5x7 LED Dot-Matrix bitmaps for Matrix Grid AOD style */
+export const DOT_MATRIX_FONT: Record<string, string[]> = {
   '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
   '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
   '2': ['01110', '10001', '00001', '00110', '01000', '10000', '11111'],
@@ -38,28 +70,33 @@ const DOT_MATRIX_FONT: Record<string, string[]> = {
   ':': ['000', '010', '010', '000', '010', '010', '000'],
 };
 
-const WAVE_HEIGHTS = [0.28, 0.55, 0.85, 0.45, 0.95, 0.65, 1.0, 0.62, 0.9, 0.42, 0.8, 0.5, 0.3];
+const WAVE_HEIGHTS = [0.24, 0.5, 0.82, 0.42, 0.94, 0.62, 1.0, 0.6, 0.88, 0.4, 0.76, 0.46, 0.26];
 
-const ASTRAL_STARS = [
-  { x: -116, y: -74, size: 3, delay: 0 },
-  { x: 112, y: -68, size: 2.5, delay: 700 },
-  { x: -124, y: 58, size: 2.5, delay: 1400 },
-  { x: 118, y: 72, size: 3.5, delay: 400 },
-  { x: -34, y: -128, size: 2, delay: 1100 },
-  { x: 46, y: 124, size: 2.5, delay: 1800 },
+/** Proportional star positions around Astral Orbit (never clips at any screen size) */
+const ASTRAL_STARS_REL = [
+  { rx: -0.45, ry: -0.34, size: 2.5 },
+  { rx: 0.44, ry: -0.3, size: 2.2 },
+  { rx: -0.47, ry: 0.28, size: 2.2 },
+  { rx: 0.46, ry: 0.34, size: 3 },
+  { rx: -0.14, ry: -0.48, size: 2 },
+  { rx: 0.18, ry: 0.47, size: 2.2 },
 ];
 
-/** Single mechanical 3D split-flap tile that flips whenever its character changes */
-function FlipDigitTile({
+/** Single mechanical 3D split-flap tile that flips smoothly when its digit changes */
+const FlipDigitTile = React.memo(function FlipDigitTile({
   char,
   color,
   fontStyle,
-  compact = false,
+  tileW,
+  tileH,
+  fontSize,
 }: {
   char: string;
   color: string;
-  fontStyle: object;
-  compact?: boolean;
+  fontStyle: TextStyle;
+  tileW: number;
+  tileH: number;
+  fontSize: number;
 }) {
   const [shown, setShown] = useState(char);
   const flipAnim = useRef(new Animated.Value(0)).current;
@@ -69,7 +106,7 @@ function FlipDigitTile({
 
     Animated.timing(flipAnim, {
       toValue: 1,
-      duration: 150,
+      duration: 135,
       easing: Easing.in(Easing.cubic),
       useNativeDriver: USE_NATIVE,
     }).start(() => {
@@ -77,8 +114,8 @@ function FlipDigitTile({
       flipAnim.setValue(-1);
       Animated.spring(flipAnim, {
         toValue: 0,
-        friction: 7,
-        tension: 90,
+        friction: 8,
+        tension: 95,
         useNativeDriver: USE_NATIVE,
       }).start();
     });
@@ -86,15 +123,17 @@ function FlipDigitTile({
 
   const rotateX = flipAnim.interpolate({
     inputRange: [-1, 0, 1],
-    outputRange: ['82deg', '0deg', '-82deg'],
+    outputRange: ['78deg', '0deg', '-78deg'],
   });
 
   return (
     <Animated.View
       style={[
         styles.flipTile,
-        compact && styles.flipTileCompact,
         {
+          width: tileW,
+          height: tileH,
+          borderRadius: Math.round(tileW * 0.22),
           transform: [{ perspective: 420 }, { rotateX }],
         },
       ]}
@@ -102,116 +141,98 @@ function FlipDigitTile({
       <View style={styles.flipTopHalf} />
       <View style={styles.flipBottomHalf} />
       <View style={styles.flipHinge} />
-      <View style={[styles.flipPin, { left: 4 }]} />
-      <View style={[styles.flipPin, { right: 4 }]} />
       <AppText
         variant="display"
         color={color}
         style={[
-          styles.flipDigit,
-          compact && styles.flipDigitCompact,
           fontStyle,
+          {
+            fontSize,
+            lineHeight: Math.round(fontSize * 1.12),
+            letterSpacing: 0,
+            zIndex: 2,
+          },
         ]}
       >
         {shown}
       </AppText>
     </Animated.View>
   );
-}
+});
 
-/** 5x7 LED Dot-Matrix digit grid with scanline shimmer */
-function DotMatrixClock({
+/** Single-SVG 5x7 LED Dot-Matrix clock (zero nested View overhead, scales cleanly to any width) */
+const DotMatrixClock = React.memo(function DotMatrixClock({
   text,
   accent,
   clockColor,
-  compact,
+  maxWidth,
+  maxHeight,
 }: {
   text: string;
   accent: string;
   clockColor: string;
-  compact: boolean;
+  maxWidth: number;
+  maxHeight: number;
 }) {
-  const scanAnim = useRef(new Animated.Value(0)).current;
+  const chars = text.split('');
+  const totalUnits = chars.reduce((sum, ch) => sum + (ch === ':' ? 3 : 5), 0);
+  const charGapUnits = 1.6;
+  const widthUnits = totalUnits + Math.max(0, chars.length - 1) * charGapUnits;
+  const pitchByWidth = (maxWidth - 16) / widthUnits;
+  const pitchByHeight = (maxHeight - 24) / 7;
+  const pitch = Math.max(4.5, Math.min(12.5, pitchByWidth, pitchByHeight));
+  const radius = pitch * 0.36;
 
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(scanAnim, {
-        toValue: 1,
-        duration: 3400,
-        easing: Easing.inOut(Easing.sin),
-        useNativeDriver: USE_NATIVE,
-      })
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [scanAnim]);
+  const svgWidth = Math.ceil(widthUnits * pitch);
+  const svgHeight = Math.ceil(7 * pitch);
 
-  const dotSize = compact ? 5.5 : 8;
-  const dotGap = compact ? 2.5 : 3.5;
+  const circles = useMemo(() => {
+    const list: { key: string; cx: number; cy: number; fill: string; opacity: number }[] = [];
+    let xCursor = 0;
+
+    chars.forEach((ch, charIdx) => {
+      const glyph = DOT_MATRIX_FONT[ch] ?? DOT_MATRIX_FONT['0'];
+      const cols = glyph[0].length;
+      const isColon = ch === ':';
+
+      for (let r = 0; r < glyph.length; r++) {
+        for (let c = 0; c < cols; c++) {
+          const lit = glyph[r][c] === '1';
+          list.push({
+            key: `${charIdx}-${r}-${c}`,
+            cx: (xCursor + c + 0.5) * pitch,
+            cy: (r + 0.5) * pitch,
+            fill: lit ? (isColon ? accent : clockColor) : '#ffffff',
+            opacity: lit ? 1 : 0.06,
+          });
+        }
+      }
+      xCursor += cols + charGapUnits;
+    });
+
+    return list;
+  }, [chars, pitch, accent, clockColor]);
 
   return (
     <View style={styles.matrixWrap}>
-      <View style={[styles.matrixRow, { gap: compact ? 8 : 12 }]}>
-        {text.split('').map((ch, charIdx) => {
-          const glyph = DOT_MATRIX_FONT[ch] ?? DOT_MATRIX_FONT['0'];
-          const isColon = ch === ':';
-          return (
-            <View key={`${charIdx}-${ch}`} style={{ gap: dotGap }}>
-              {glyph.map((rowStr, rIdx) => (
-                <View key={rIdx} style={{ flexDirection: 'row', gap: dotGap }}>
-                  {rowStr.split('').map((bit, cIdx) => {
-                    const lit = bit === '1';
-                    return (
-                      <View
-                        key={cIdx}
-                        style={{
-                          width: dotSize,
-                          height: dotSize,
-                          borderRadius: dotSize / 2,
-                          backgroundColor: lit
-                            ? isColon
-                              ? accent
-                              : clockColor
-                            : 'rgba(255,255,255,0.045)',
-                        }}
-                      />
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-          );
-        })}
-      </View>
-
-      {/* Subtle animated scanline */}
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.matrixScanline,
-          {
-            backgroundColor: accent,
-            transform: [
-              {
-                translateY: scanAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [-44, 44],
-                }),
-              },
-            ],
-            opacity: scanAnim.interpolate({
-              inputRange: [0, 0.5, 1],
-              outputRange: [0.06, 0.28, 0.06],
-            }),
-          },
-        ]}
-      />
+      <Svg width={svgWidth} height={svgHeight} viewBox={`0 0 ${svgWidth} ${svgHeight}`}>
+        {circles.map((dot) => (
+          <Circle
+            key={dot.key}
+            cx={dot.cx}
+            cy={dot.cy}
+            r={radius}
+            fill={dot.fill}
+            opacity={dot.opacity}
+          />
+        ))}
+      </Svg>
     </View>
   );
-}
+});
 
-/** Hybrid Analog 60-Tick Watch Bezel + Digital Readout */
-function EclipseHaloClock({
+/** Single-SVG Hybrid 60-Tick Watch Bezel + Digital Readout */
+const EclipseHaloClock = React.memo(function EclipseHaloClock({
   heroTime,
   secondsNum,
   showingTimer,
@@ -220,7 +241,7 @@ function EclipseHaloClock({
   clockColor,
   fontStyle,
   showSeconds,
-  isWide,
+  size,
 }: {
   heroTime: string;
   secondsNum: number;
@@ -228,157 +249,114 @@ function EclipseHaloClock({
   timerProgress: number;
   primaryAccent: string;
   clockColor: string;
-  fontStyle: object;
+  fontStyle: TextStyle;
   showSeconds: boolean;
-  isWide: boolean;
+  size: number;
 }) {
-  const pulseAnim = useRef(new Animated.Value(0)).current;
-  const size = isWide ? 310 : 264;
   const center = size / 2;
-  const radius = size / 2 - 14;
+  const outerR = size / 2 - 4;
+  const innerMajor = outerR - 10;
+  const innerMinor = outerR - 5;
 
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 3000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: USE_NATIVE,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 3000,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: USE_NATIVE,
-        }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulseAnim]);
-
-  const ticks = useMemo(() => {
+  const tickCoords = useMemo(() => {
     return Array.from({ length: 60 }, (_, i) => {
-      const deg = i * 6;
-      const rad = ((deg - 90) * Math.PI) / 180;
-      const x = center + radius * Math.cos(rad);
-      const y = center + radius * Math.sin(rad);
-      return { i, deg, x, y, major: i % 5 === 0 };
+      const rad = ((i * 6 - 90) * Math.PI) / 180;
+      const major = i % 5 === 0;
+      const rIn = major ? innerMajor : innerMinor;
+      return {
+        i,
+        major,
+        x1: center + rIn * Math.cos(rad),
+        y1: center + rIn * Math.sin(rad),
+        x2: center + outerR * Math.cos(rad),
+        y2: center + outerR * Math.sin(rad),
+      };
     });
-  }, [center, radius]);
+  }, [center, outerR, innerMajor, innerMinor]);
 
-  const activeTick = showingTimer
-    ? Math.round(timerProgress * 59)
-    : secondsNum;
-  const handDeg = showingTimer ? timerProgress * 360 : secondsNum * 6;
+  const activeTick = showingTimer ? Math.round(timerProgress * 59) : secondsNum;
+  const orbAngleRad = (((showingTimer ? timerProgress * 360 : secondsNum * 6) - 90) * Math.PI) / 180;
+  const orbX = center + (outerR - 2) * Math.cos(orbAngleRad);
+  const orbY = center + (outerR - 2) * Math.sin(orbAngleRad);
+
+  const digitSize = Math.round(
+    showSeconds && !showingTimer ? size * 0.175 : size * 0.245
+  );
 
   return (
     <View style={[styles.haloStage, { width: size, height: size }]}>
-      {/* Breathing outer eclipse ring */}
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.haloOuterGlow,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            borderColor: primaryAccent,
-            opacity: pulseAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.18, 0.45],
-            }),
-            transform: [
-              {
-                scale: pulseAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.985, 1.02],
-                }),
-              },
-            ],
-          },
-        ]}
-      />
-
-      {/* 60 radial watch ticks */}
-      {ticks.map((t) => {
-        const isLit = showingTimer ? t.i <= activeTick : t.i === activeTick;
-        const h = t.major ? 10 : 5;
-        return (
-          <View
-            key={t.i}
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: t.x - 1,
-              top: t.y - h / 2,
-              width: t.major ? 2.2 : 1.5,
-              height: h,
-              borderRadius: 2,
-              backgroundColor: isLit
-                ? primaryAccent
-                : t.major
-                ? 'rgba(255,255,255,0.28)'
-                : 'rgba(255,255,255,0.1)',
-              transform: [{ rotate: `${t.deg}deg` }],
-            }}
-          />
-        );
-      })}
-
-      {/* Live sweeping orb marker */}
-      <View
-        pointerEvents="none"
-        style={[
-          StyleSheet.absoluteFill,
-          { transform: [{ rotate: `${handDeg}deg` }] },
-        ]}
+      <Svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        style={StyleSheet.absoluteFill}
       >
-        <View
-          style={[
-            styles.haloSweepOrb,
-            {
-              left: center - 4,
-              top: 6,
-              backgroundColor: primaryAccent,
-              shadowColor: primaryAccent,
-            },
-          ]}
+        {/* Hairline outer ring */}
+        <Circle
+          cx={center}
+          cy={center}
+          r={outerR + 2}
+          stroke={primaryAccent}
+          strokeWidth={1}
+          strokeOpacity={0.22}
+          fill="none"
         />
-      </View>
+
+        {/* 60 precision radial ticks */}
+        {tickCoords.map((t) => {
+          const isLit = showingTimer ? t.i <= activeTick : t.i === activeTick;
+          return (
+            <Line
+              key={t.i}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              stroke={isLit ? primaryAccent : '#ffffff'}
+              strokeWidth={isLit ? 2.4 : t.major ? 1.8 : 1.1}
+              strokeOpacity={isLit ? 1 : t.major ? 0.32 : 0.12}
+              strokeLinecap="round"
+            />
+          );
+        })}
+
+        {/* Active sweeping orb */}
+        <Circle cx={orbX} cy={orbY} r={3.6} fill={primaryAccent} />
+      </Svg>
 
       <AppText
         variant="display"
         color={clockColor}
         style={[
-          styles.heroClock,
-          { fontSize: showSeconds && !showingTimer ? 48 : isWide ? 74 : 62 },
           fontStyle,
+          {
+            fontSize: digitSize,
+            lineHeight: Math.round(digitSize * 1.12),
+          },
         ]}
       >
         {heroTime}
       </AppText>
     </View>
   );
-}
+});
 
 /** 13-Bar Acoustic Wave Horizon Divider */
-function AcousticHorizonWave({
+const AcousticHorizonWave = React.memo(function AcousticHorizonWave({
   accent,
   isPlaying,
 }: {
   accent: string;
   isPlaying: boolean;
 }) {
-  const barAnims = useRef(WAVE_HEIGHTS.map(() => new Animated.Value(0.2))).current;
+  const barAnims = useRef(WAVE_HEIGHTS.map(() => new Animated.Value(0.18))).current;
 
   useEffect(() => {
     if (!isPlaying) {
       barAnims.forEach((a) =>
         Animated.timing(a, {
-          toValue: 0.2,
-          duration: 350,
+          toValue: 0.16,
+          duration: 320,
           useNativeDriver: USE_NATIVE,
         }).start()
       );
@@ -391,13 +369,13 @@ function AcousticHorizonWave({
           Animated.delay(i * 75),
           Animated.timing(anim, {
             toValue: WAVE_HEIGHTS[i],
-            duration: 520 + (i % 3) * 140,
+            duration: 540 + (i % 3) * 140,
             easing: Easing.inOut(Easing.sin),
             useNativeDriver: USE_NATIVE,
           }),
           Animated.timing(anim, {
-            toValue: 0.2,
-            duration: 520 + (i % 3) * 140,
+            toValue: 0.18,
+            duration: 540 + (i % 3) * 140,
             easing: Easing.inOut(Easing.sin),
             useNativeDriver: USE_NATIVE,
           }),
@@ -425,9 +403,9 @@ function AcousticHorizonWave({
       ))}
     </View>
   );
-}
+});
 
-export function AodClockFace({
+export const AodClockFace = React.memo(function AodClockFace({
   aod,
   hh,
   mm,
@@ -440,25 +418,39 @@ export function AodClockFace({
   clockColor,
   isPlaying,
   isWide,
+  isLandscape = false,
+  maxWidth = 340,
+  maxHeight = 260,
 }: AodClockFaceProps) {
   const colonAnim = useRef(new Animated.Value(1)).current;
   const orbitOuter = useRef(new Animated.Value(0)).current;
   const orbitInner = useRef(new Animated.Value(0)).current;
   const neonBreath = useRef(new Animated.Value(0)).current;
 
-  // Breathing colon & cursor pulse
+  const needsPulse =
+    aod.styleId === 'minimal' ||
+    aod.styleId === 'classic_serif' ||
+    aod.styleId === 'retro_mono' ||
+    aod.styleId === 'neon_pulse' ||
+    aod.styleId === 'flip_desk' ||
+    aod.styleId === 'astral_dot';
+
   useEffect(() => {
+    if (!needsPulse) {
+      colonAnim.setValue(1);
+      return;
+    }
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(colonAnim, {
-          toValue: 0.25,
-          duration: 850,
+          toValue: 0.3,
+          duration: 900,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: USE_NATIVE,
         }),
         Animated.timing(colonAnim, {
           toValue: 1,
-          duration: 850,
+          duration: 900,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: USE_NATIVE,
         }),
@@ -466,9 +458,8 @@ export function AodClockFace({
     );
     loop.start();
     return () => loop.stop();
-  }, [colonAnim]);
+  }, [needsPulse, colonAnim]);
 
-  // Dual celestial orbits for 'astral_dot'
   useEffect(() => {
     if (aod.styleId !== 'astral_dot') return;
     orbitOuter.setValue(0);
@@ -477,7 +468,7 @@ export function AodClockFace({
     const l1 = Animated.loop(
       Animated.timing(orbitOuter, {
         toValue: 1,
-        duration: 32000,
+        duration: 34000,
         easing: Easing.linear,
         useNativeDriver: USE_NATIVE,
       })
@@ -485,7 +476,7 @@ export function AodClockFace({
     const l2 = Animated.loop(
       Animated.timing(orbitInner, {
         toValue: 1,
-        duration: 21000,
+        duration: 22000,
         easing: Easing.linear,
         useNativeDriver: USE_NATIVE,
       })
@@ -498,20 +489,19 @@ export function AodClockFace({
     };
   }, [aod.styleId, orbitOuter, orbitInner]);
 
-  // Neon breathing pulse for 'neon_pulse'
   useEffect(() => {
     if (aod.styleId !== 'neon_pulse') return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(neonBreath, {
           toValue: 1,
-          duration: 2600,
+          duration: 2800,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: USE_NATIVE,
         }),
         Animated.timing(neonBreath, {
           toValue: 0,
-          duration: 2600,
+          duration: 2800,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: USE_NATIVE,
         }),
@@ -521,38 +511,53 @@ export function AodClockFace({
     return () => loop.stop();
   }, [aod.styleId, neonBreath]);
 
-  const fontStyle = getAodFontStyle(aod.fontId);
-  const heroTime = showingTimer
-    ? timerFormatted
-    : aod.showSeconds
-    ? `${hh}:${mm}:${ss}`
-    : `${hh}:${mm}`;
-
+  const fontStyle = useMemo(() => resolveAodFontStyle(aod.fontId), [aod.fontId]);
+  const showSec = !showingTimer && aod.showSeconds;
+  const heroTime = showingTimer ? timerFormatted : showSec ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
   const [splitA, splitB] = showingTimer ? timerFormatted.split(':') : [hh, mm];
   const secondsNum = Number(ss) || 0;
 
+  // Responsive hero font size bounded cleanly by both available width & height
+  const baseHeroSize = useMemo(() => {
+    const target = isLandscape ? 92 : isWide ? 96 : 78;
+    const byHeight = Math.floor(maxHeight * 0.56);
+    const byWidth = Math.floor(maxWidth / (showSec ? 4.9 : 3.45));
+    return Math.max(40, Math.min(target, byHeight, byWidth));
+  }, [isLandscape, isWide, maxHeight, maxWidth, showSec]);
+
+  const circleSize = useMemo(
+    () => Math.max(168, Math.min(isLandscape ? 230 : isWide ? 286 : 254, maxWidth, maxHeight)),
+    [isLandscape, isWide, maxWidth, maxHeight]
+  );
+
   // 1. PRO: Retro Mechanical Split-Flap Tiles
   if (aod.styleId === 'flip_desk') {
-    const showSecTiles = !showingTimer && aod.showSeconds;
+    const count = showSec ? 6 : 4;
+    const maxTileW = Math.floor((maxWidth - (showSec ? 54 : 34)) / count);
+    const maxTileH = Math.floor(maxHeight * 0.72);
+    const tileW = Math.max(38, Math.min(isLandscape ? 70 : 62, maxTileW, Math.floor(maxTileH * 0.68)));
+    const tileH = Math.round(tileW * 1.44);
+    const digitFont = Math.round(tileW * 0.84);
+
     return (
       <View style={styles.flipContainer}>
         <View style={styles.flipGroup}>
-          <FlipDigitTile char={splitA[0] ?? '0'} color={clockColor} fontStyle={fontStyle} compact={showSecTiles} />
-          <FlipDigitTile char={splitA[1] ?? '0'} color={clockColor} fontStyle={fontStyle} compact={showSecTiles} />
+          <FlipDigitTile char={splitA[0] ?? '0'} color={clockColor} fontStyle={fontStyle} tileW={tileW} tileH={tileH} fontSize={digitFont} />
+          <FlipDigitTile char={splitA[1] ?? '0'} color={clockColor} fontStyle={fontStyle} tileW={tileW} tileH={tileH} fontSize={digitFont} />
         </View>
 
         <Animated.View style={{ opacity: colonAnim }}>
-          <AppText variant="display" color={primaryAccent} style={styles.flipColon}>
+          <AppText variant="display" color={primaryAccent} style={[fontStyle, { fontSize: Math.round(digitFont * 0.8), letterSpacing: 0 }]}>
             :
           </AppText>
         </Animated.View>
 
         <View style={styles.flipGroup}>
-          <FlipDigitTile char={splitB[0] ?? '0'} color={clockColor} fontStyle={fontStyle} compact={showSecTiles} />
-          <FlipDigitTile char={splitB[1] ?? '0'} color={clockColor} fontStyle={fontStyle} compact={showSecTiles} />
+          <FlipDigitTile char={splitB[0] ?? '0'} color={clockColor} fontStyle={fontStyle} tileW={tileW} tileH={tileH} fontSize={digitFont} />
+          <FlipDigitTile char={splitB[1] ?? '0'} color={clockColor} fontStyle={fontStyle} tileW={tileW} tileH={tileH} fontSize={digitFont} />
         </View>
 
-        {showSecTiles && (
+        {showSec && (
           <>
             <Animated.View style={{ opacity: colonAnim }}>
               <AppText variant="h2" color="#52525b">
@@ -560,8 +565,8 @@ export function AodClockFace({
               </AppText>
             </Animated.View>
             <View style={styles.flipGroup}>
-              <FlipDigitTile char={ss[0] ?? '0'} color={primaryAccent} fontStyle={fontStyle} compact />
-              <FlipDigitTile char={ss[1] ?? '0'} color={primaryAccent} fontStyle={fontStyle} compact />
+              <FlipDigitTile char={ss[0] ?? '0'} color={primaryAccent} fontStyle={fontStyle} tileW={tileW} tileH={tileH} fontSize={digitFont} />
+              <FlipDigitTile char={ss[1] ?? '0'} color={primaryAccent} fontStyle={fontStyle} tileW={tileW} tileH={tileH} fontSize={digitFont} />
             </View>
           </>
         )}
@@ -569,19 +574,20 @@ export function AodClockFace({
     );
   }
 
-  // 2. PRO: Nothing-OS / LED Dot-Matrix Grid
+  // 2. PRO: LED Dot-Matrix Grid (SVG)
   if (aod.styleId === 'cyber_matrix') {
     return (
       <DotMatrixClock
         text={heroTime}
         accent={primaryAccent}
         clockColor={clockColor}
-        compact={aod.showSeconds && !showingTimer}
+        maxWidth={maxWidth}
+        maxHeight={maxHeight}
       />
     );
   }
 
-  // 3. PRO: Eclipse Halo Analog + Digital Watch Face
+  // 3. PRO: Eclipse Halo Watch Face (SVG)
   if (aod.styleId === 'halo_ring') {
     return (
       <EclipseHaloClock
@@ -593,18 +599,20 @@ export function AodClockFace({
         clockColor={clockColor}
         fontStyle={fontStyle}
         showSeconds={aod.showSeconds}
-        isWide={isWide}
+        size={circleSize}
       />
     );
   }
 
   // 4. PRO: Astral Dual-Orbit Celestial AOD
   if (aod.styleId === 'astral_dot') {
-    const outerSize = isWide ? 316 : 268;
-    const innerSize = isWide ? 246 : 208;
+    const outerSize = circleSize;
+    const innerSize = Math.round(outerSize * 0.77);
+    const digitSize = Math.round(showSec ? outerSize * 0.175 : outerSize * 0.245);
+
     return (
       <View style={[styles.haloStage, { width: outerSize, height: outerSize }]}>
-        {ASTRAL_STARS.map((st, idx) => (
+        {ASTRAL_STARS_REL.map((st, idx) => (
           <Animated.View
             key={idx}
             pointerEvents="none"
@@ -615,10 +623,13 @@ export function AodClockFace({
               borderRadius: st.size / 2,
               backgroundColor: idx % 2 === 0 ? primaryAccent : '#ffffff',
               opacity: colonAnim.interpolate({
-                inputRange: [0.25, 1],
-                outputRange: idx % 2 === 0 ? [0.15, 0.65] : [0.55, 0.15],
+                inputRange: [0.3, 1],
+                outputRange: idx % 2 === 0 ? [0.16, 0.65] : [0.55, 0.16],
               }),
-              transform: [{ translateX: st.x }, { translateY: st.y }],
+              transform: [
+                { translateX: st.rx * outerSize },
+                { translateY: st.ry * outerSize },
+              ],
             }}
           />
         ))}
@@ -629,10 +640,10 @@ export function AodClockFace({
           style={[
             styles.orbitCircle,
             {
-              width: outerSize,
-              height: outerSize,
-              borderRadius: outerSize / 2,
-              borderColor: `${primaryAccent}33`,
+              width: outerSize - 6,
+              height: outerSize - 6,
+              borderRadius: (outerSize - 6) / 2,
+              borderColor: `${primaryAccent}38`,
               borderStyle: 'dashed',
               transform: [
                 {
@@ -648,7 +659,7 @@ export function AodClockFace({
           <View
             style={[
               styles.satOrb,
-              { left: outerSize / 2 - 4, top: -4, backgroundColor: primaryAccent },
+              { left: (outerSize - 6) / 2 - 4, top: -4, backgroundColor: primaryAccent },
             ]}
           />
         </Animated.View>
@@ -662,7 +673,7 @@ export function AodClockFace({
               width: innerSize,
               height: innerSize,
               borderRadius: innerSize / 2,
-              borderColor: 'rgba(255,255,255,0.12)',
+              borderColor: 'rgba(255,255,255,0.14)',
               transform: [
                 {
                   rotate: orbitInner.interpolate({
@@ -686,9 +697,11 @@ export function AodClockFace({
           variant="display"
           color={clockColor}
           style={[
-            styles.heroClock,
-            { fontSize: aod.showSeconds && !showingTimer ? 48 : isWide ? 74 : 62 },
             fontStyle,
+            {
+              fontSize: digitSize,
+              lineHeight: Math.round(digitSize * 1.12),
+            },
           ]}
         >
           {heroTime}
@@ -699,18 +712,21 @@ export function AodClockFace({
 
   // 5. PRO: Neon Glow Breathing Frame
   if (aod.styleId === 'neon_pulse') {
+    const neonSize = Math.round(baseHeroSize * 0.92);
     return (
       <Animated.View
         style={[
           styles.neonFrame,
           {
-            borderColor: primaryAccent,
+            borderColor: `${primaryAccent}AA`,
             shadowColor: primaryAccent,
+            paddingHorizontal: isLandscape ? 32 : 24,
+            paddingVertical: isLandscape ? 14 : 16,
             transform: [
               {
                 scale: neonBreath.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [0.985, 1.018],
+                  outputRange: [0.99, 1.015],
                 }),
               },
             ],
@@ -722,14 +738,13 @@ export function AodClockFace({
             variant="display"
             color={primaryAccent}
             style={[
-              styles.heroClock,
-              isWide && styles.heroClockWide,
-              aod.showSeconds && !showingTimer && { fontSize: 54 },
               fontStyle,
               {
+                fontSize: neonSize,
+                lineHeight: Math.round(neonSize * 1.08),
                 textShadowColor: primaryAccent,
                 textShadowOffset: { width: 0, height: 0 },
-                textShadowRadius: 24,
+                textShadowRadius: 18,
               },
             ]}
           >
@@ -740,10 +755,12 @@ export function AodClockFace({
               variant="display"
               color={primaryAccent}
               style={[
-                styles.heroClock,
-                isWide && styles.heroClockWide,
-                aod.showSeconds && !showingTimer && { fontSize: 54 },
-                { marginHorizontal: 2 },
+                fontStyle,
+                {
+                  fontSize: neonSize,
+                  lineHeight: Math.round(neonSize * 1.08),
+                  marginHorizontal: 2,
+                },
               ]}
             >
               :
@@ -753,24 +770,26 @@ export function AodClockFace({
             variant="display"
             color={primaryAccent}
             style={[
-              styles.heroClock,
-              isWide && styles.heroClockWide,
-              aod.showSeconds && !showingTimer && { fontSize: 54 },
               fontStyle,
               {
+                fontSize: neonSize,
+                lineHeight: Math.round(neonSize * 1.08),
                 textShadowColor: primaryAccent,
                 textShadowOffset: { width: 0, height: 0 },
-                textShadowRadius: 24,
+                textShadowRadius: 18,
               },
             ]}
           >
             {splitB}
           </AppText>
-          {!showingTimer && aod.showSeconds && (
+          {showSec && (
             <AppText
               variant="h2"
               color="#a1a1aa"
-              style={[fontStyle, { marginLeft: 6, marginBottom: 10 }]}
+              style={[
+                fontStyle,
+                { fontSize: Math.round(neonSize * 0.34), marginLeft: 6, marginBottom: 8 },
+              ]}
             >
               {ss}
             </AppText>
@@ -789,16 +808,14 @@ export function AodClockFace({
             variant="display"
             color={clockColor}
             style={[
-              styles.heroClock,
-              isWide && styles.heroClockWide,
-              aod.showSeconds && !showingTimer && { fontSize: 56 },
               fontStyle,
+              { fontSize: baseHeroSize, lineHeight: Math.round(baseHeroSize * 1.08) },
             ]}
           >
             {heroTime}
           </AppText>
           {!showingTimer && !aod.use24Hour && (
-            <AppText variant="caption" weight="bold" color="#71717a" style={styles.meridiem}>
+            <AppText variant="caption" weight="semiBold" color="#71717a" style={styles.meridiem}>
               {meridiem}
             </AppText>
           )}
@@ -808,23 +825,34 @@ export function AodClockFace({
     );
   }
 
-  // 7. FREE: Stacked Bold with Vertical Accent Rail
+  // 7. FREE: Stacked with Vertical Accent Rail (auto-fits landscape & customizing height)
   if (aod.styleId === 'stacked') {
+    const stackedSize = Math.max(
+      52,
+      Math.min(isLandscape ? 82 : isWide ? 102 : 90, Math.floor((maxHeight - 16) / 2))
+    );
+    const stackedLine = Math.round(stackedSize * 0.96);
+
     return (
       <View style={styles.stackedOuter}>
-        <View style={[styles.stackedRail, { backgroundColor: primaryAccent }]} />
+        <View
+          style={[
+            styles.stackedRail,
+            { backgroundColor: primaryAccent, height: Math.round(stackedLine * 1.72) },
+          ]}
+        />
         <View style={styles.stackedWrap}>
           <AppText
             variant="display"
             color={clockColor}
-            style={[styles.stackedDigit, isWide && styles.stackedDigitWide, fontStyle]}
+            style={[fontStyle, { fontSize: stackedSize, lineHeight: stackedLine }]}
           >
             {splitA}
           </AppText>
           <AppText
             variant="display"
             color={primaryAccent}
-            style={[styles.stackedDigit, isWide && styles.stackedDigitWide, fontStyle]}
+            style={[fontStyle, { fontSize: stackedSize, lineHeight: stackedLine }]}
           >
             {splitB}
           </AppText>
@@ -833,27 +861,27 @@ export function AodClockFace({
     );
   }
 
-  // 8. FREE: Terminal Mono with Blinking Cursor
+  // 8. FREE: Terminal Mono with Sleek Blinking Cursor
   if (aod.styleId === 'retro_mono') {
+    const monoSize = Math.round(baseHeroSize * 0.92);
     return (
       <View style={styles.terminalWrap}>
         <View style={styles.inlineRow}>
           <AppText
             variant="display"
             color={clockColor}
-            style={[
-              styles.heroClock,
-              isWide && styles.heroClockWide,
-              aod.showSeconds && !showingTimer && { fontSize: 54 },
-              fontStyle,
-            ]}
+            style={[fontStyle, { fontSize: monoSize, lineHeight: Math.round(monoSize * 1.08) }]}
           >
             {heroTime}
           </AppText>
           <Animated.View
             style={[
               styles.terminalCursor,
-              { backgroundColor: primaryAccent, opacity: colonAnim },
+              {
+                height: Math.round(monoSize * 0.68),
+                backgroundColor: primaryAccent,
+                opacity: colonAnim,
+              },
             ]}
           />
         </View>
@@ -861,7 +889,7 @@ export function AodClockFace({
     );
   }
 
-  // 9 & 10. FREE: Pure Minimal & Editorial Serif (with pulsing colon + live second hairline)
+  // 9 & 10. FREE: Pure Minimal & Editorial Serif
   return (
     <View style={styles.minimalWrap}>
       <View style={styles.inlineRow}>
@@ -869,10 +897,8 @@ export function AodClockFace({
           variant="display"
           color={clockColor}
           style={[
-            styles.heroClock,
-            isWide && styles.heroClockWide,
-            aod.showSeconds && !showingTimer && { fontSize: 58 },
             fontStyle,
+            { fontSize: baseHeroSize, lineHeight: Math.round(baseHeroSize * 1.08) },
           ]}
         >
           {splitA}
@@ -882,10 +908,12 @@ export function AodClockFace({
             variant="display"
             color={aod.styleId === 'classic_serif' ? primaryAccent : clockColor}
             style={[
-              styles.heroClock,
-              isWide && styles.heroClockWide,
-              aod.showSeconds && !showingTimer && { fontSize: 58 },
-              { marginHorizontal: 1 },
+              fontStyle,
+              {
+                fontSize: baseHeroSize,
+                lineHeight: Math.round(baseHeroSize * 1.08),
+                marginHorizontal: 1,
+              },
             ]}
           >
             :
@@ -895,25 +923,26 @@ export function AodClockFace({
           variant="display"
           color={clockColor}
           style={[
-            styles.heroClock,
-            isWide && styles.heroClockWide,
-            aod.showSeconds && !showingTimer && { fontSize: 58 },
             fontStyle,
+            { fontSize: baseHeroSize, lineHeight: Math.round(baseHeroSize * 1.08) },
           ]}
         >
           {splitB}
         </AppText>
-        {!showingTimer && aod.showSeconds && (
+        {showSec && (
           <AppText
             variant="h2"
             color="#71717a"
-            style={[fontStyle, { marginLeft: 6, marginBottom: 10 }]}
+            style={[
+              fontStyle,
+              { fontSize: Math.round(baseHeroSize * 0.34), marginLeft: 6, marginBottom: 10 },
+            ]}
           >
             {ss}
           </AppText>
         )}
         {!showingTimer && !aod.use24Hour && (
-          <AppText variant="caption" weight="bold" color="#71717a" style={styles.meridiem}>
+          <AppText variant="caption" weight="semiBold" color="#71717a" style={styles.meridiem}>
             {meridiem}
           </AppText>
         )}
@@ -935,7 +964,7 @@ export function AodClockFace({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   inlineRow: {
@@ -944,16 +973,8 @@ const styles = StyleSheet.create({
   },
   meridiem: {
     marginLeft: 6,
-    marginBottom: 14,
+    marginBottom: 12,
     letterSpacing: 1,
-  },
-  heroClock: {
-    fontSize: 78,
-    letterSpacing: -3,
-  },
-  heroClockWide: {
-    fontSize: 104,
-    letterSpacing: -4,
   },
 
   // Minimal
@@ -962,10 +983,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   secTrack: {
-    width: 110,
+    width: 96,
     height: 2,
     borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: 'rgba(255,255,255,0.09)',
     overflow: 'hidden',
   },
   secFill: {
@@ -977,24 +998,15 @@ const styles = StyleSheet.create({
   stackedOuter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 14,
   },
   stackedRail: {
-    width: 4,
-    height: 136,
+    width: 3,
     borderRadius: 99,
-    opacity: 0.75,
+    opacity: 0.78,
   },
   stackedWrap: {
     alignItems: 'center',
-  },
-  stackedDigit: {
-    fontSize: 90,
-    lineHeight: 88,
-  },
-  stackedDigitWide: {
-    fontSize: 110,
-    lineHeight: 106,
   },
 
   // Terminal Mono
@@ -1002,18 +1014,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   terminalCursor: {
-    width: 12,
-    height: 50,
+    width: 6,
     borderRadius: 2,
-    marginLeft: 8,
-    marginBottom: 12,
+    marginLeft: 7,
+    marginBottom: 10,
   },
 
   // Mechanical Split-Flap Tiles
   flipContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   flipGroup: {
     flexDirection: 'row',
@@ -1021,20 +1032,12 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   flipTile: {
-    width: 62,
-    height: 92,
-    borderRadius: 14,
-    backgroundColor: '#121215',
+    backgroundColor: '#0E0E11',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.11)',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-  },
-  flipTileCompact: {
-    width: 46,
-    height: 68,
-    borderRadius: 11,
   },
   flipTopHalf: {
     position: 'absolute',
@@ -1042,7 +1045,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: '50%',
-    backgroundColor: 'rgba(255,255,255,0.035)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
   },
   flipBottomHalf: {
     position: 'absolute',
@@ -1056,47 +1059,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    height: 2,
+    height: 1.5,
     backgroundColor: '#000000',
     zIndex: 4,
-  },
-  flipPin: {
-    position: 'absolute',
-    width: 3,
-    height: 10,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    zIndex: 5,
-  },
-  flipDigit: {
-    fontSize: 54,
-    zIndex: 2,
-  },
-  flipDigitCompact: {
-    fontSize: 38,
-  },
-  flipColon: {
-    fontSize: 44,
-    marginBottom: 6,
   },
 
   // Dot-Matrix LED
   matrixWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 14,
-    overflow: 'hidden',
-  },
-  matrixRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  matrixScanline: {
-    position: 'absolute',
-    left: -12,
-    right: -12,
-    height: 12,
-    borderRadius: 99,
+    paddingVertical: 10,
   },
 
   // Eclipse Halo & Astral Orbit
@@ -1104,29 +1076,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  haloOuterGlow: {
-    position: 'absolute',
-    borderWidth: 1.5,
-  },
-  haloSweepOrb: {
-    position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.95,
-    shadowRadius: 8,
-    elevation: 4,
-  },
   orbitCircle: {
     position: 'absolute',
     borderWidth: 1,
   },
   satOrb: {
     position: 'absolute',
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   satSmall: {
     position: 'absolute',
@@ -1137,32 +1095,30 @@ const styles = StyleSheet.create({
 
   // Neon Pulse Frame
   neonFrame: {
-    paddingHorizontal: 28,
-    paddingVertical: 18,
-    borderRadius: 28,
-    borderWidth: 1.5,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: 26,
+    borderWidth: 1.25,
+    backgroundColor: 'rgba(0,0,0,0.35)',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.45,
-    shadowRadius: 20,
-    elevation: 6,
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    elevation: 4,
   },
 
   // Horizon Wave Split
   horizonWrap: {
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
   waveRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    height: 24,
+    height: 20,
   },
   waveBar: {
-    width: 3.5,
-    height: 22,
+    width: 3,
+    height: 18,
     borderRadius: 99,
   },
 });

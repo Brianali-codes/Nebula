@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -10,7 +10,15 @@ import {
 } from 'react-native';
 import { haptics } from '../utils/haptics';
 
-export function EqualizerBars({ active, color }: { active: boolean; color: string }) {
+const COMMIT_THROTTLE_MS = 50;
+
+export const EqualizerBars = React.memo(function EqualizerBars({
+  active,
+  color,
+}: {
+  active: boolean;
+  color: string;
+}) {
   const bars = useRef([
     new Animated.Value(0.25),
     new Animated.Value(0.6),
@@ -70,65 +78,129 @@ export function EqualizerBars({ active, color }: { active: boolean; color: strin
       ))}
     </View>
   );
-}
+});
 
-export function TactileFader({
+export const TactileFader = React.memo(function TactileFader({
   value,
   accent,
   height = 34,
   onChange,
+  onDragStateChange,
   accessibilityLabel,
 }: {
   value: number;
   accent: string;
   height?: number;
   onChange: (val: number) => void;
+  onDragStateChange?: (dragging: boolean) => void;
   accessibilityLabel?: string;
 }) {
+  const [draftVal, setDraftVal] = useState<number | null>(null);
+  const displayVal = draftVal ?? value;
+
   const trackRef = useRef<View>(null);
   const metricsRef = useRef({ x: 0, width: 0, ready: false });
-  const lastSnapRef = useRef<number | null>(null);
+  const latestValRef = useRef(displayVal);
+  const lastCommitTsRef = useRef(0);
+  const lastHapticStepRef = useRef(Math.round(displayVal * 20));
+  const rafRef = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onDragStateChangeRef = useRef(onDragStateChange);
+  onDragStateChangeRef.current = onDragStateChange;
 
-  const updateFromPageX = (pageX: number) => {
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      onDragStateChangeRef.current?.(false);
+    };
+  }, []);
+
+  const applyValue = (next: number, immediate = false) => {
+    if (next === latestValRef.current && !immediate) return;
+    latestValRef.current = next;
+
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        setDraftVal(latestValRef.current);
+      });
+    }
+
+    const step = Math.round(next * 20);
+    if (step !== lastHapticStepRef.current) {
+      lastHapticStepRef.current = step;
+      if (step === 0 || step === 20) haptics.light();
+      else haptics.tick();
+    }
+
+    const now = Date.now();
+    if (immediate || now - lastCommitTsRef.current >= COMMIT_THROTTLE_MS) {
+      lastCommitTsRef.current = now;
+      onChangeRef.current(next);
+    }
+  };
+
+  const updateFromPageX = (pageX: number, immediate = false) => {
     const { x, width, ready } = metricsRef.current;
     if (!ready || width <= 0) return;
     const raw = (pageX - x) / width;
     const clamped = Math.max(0, Math.min(1, raw));
-    const next = clamped < 0.02 ? 0 : clamped > 0.98 ? 1 : Number(clamped.toFixed(2));
-    if ((next === 0 || next === 1) && lastSnapRef.current !== next) {
-      haptics.tick();
+    const next = clamped < 0.02 ? 0 : clamped > 0.98 ? 1 : Math.round(clamped * 100) / 100;
+    applyValue(next, immediate);
+  };
+
+  const finishDrag = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
-    lastSnapRef.current = next;
-    onChangeRef.current(next);
+    setDraftVal(null);
+    onDragStateChangeRef.current?.(false);
+    onChangeRef.current(latestValRef.current);
   };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
       onMoveShouldSetPanResponder: (_evt, gs) =>
-        Math.abs(gs.dx) > 4 && Math.abs(gs.dx) > Math.abs(gs.dy),
+        Math.abs(gs.dx) > 3 && Math.abs(gs.dx) >= Math.abs(gs.dy),
+      onMoveShouldSetPanResponderCapture: (_evt, gs) =>
+        Math.abs(gs.dx) > 3 && Math.abs(gs.dx) >= Math.abs(gs.dy),
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
-        metricsRef.current.ready = false;
-        const pageX = evt.nativeEvent.pageX;
-        trackRef.current?.measureInWindow((x, _y, width) => {
-          if (width > 0) {
-            metricsRef.current = { x, width, ready: true };
-            updateFromPageX(pageX);
-          }
-        });
+        const { pageX, locationX } = evt.nativeEvent;
+        lastCommitTsRef.current = 0;
+        onDragStateChangeRef.current?.(true);
+
+        if (metricsRef.current.width > 0 && typeof locationX === 'number') {
+          metricsRef.current = {
+            x: pageX - locationX,
+            width: metricsRef.current.width,
+            ready: true,
+          };
+          updateFromPageX(pageX, true);
+        } else {
+          trackRef.current?.measureInWindow((x, _y, width) => {
+            if (width > 0) {
+              metricsRef.current = { x, width, ready: true };
+              updateFromPageX(pageX, true);
+            }
+          });
+        }
       },
-      onPanResponderMove: (evt, gestureState) => {
+      onPanResponderMove: (evt, gs) => {
         if (!metricsRef.current.ready) return;
-        const pageX = gestureState.moveX || evt.nativeEvent.pageX;
+        const pageX = gs.moveX || evt.nativeEvent.pageX;
         updateFromPageX(pageX);
       },
+      onPanResponderRelease: finishDrag,
+      onPanResponderTerminate: finishDrag,
     })
   ).current;
 
-  const pct = Math.max(0, Math.min(100, value * 100));
+  const pct = Math.max(0, Math.min(100, displayVal * 100));
 
   return (
     <View
@@ -174,65 +246,128 @@ export function TactileFader({
       )}
     </View>
   );
-}
+});
 
 /** Tall rounded vertical capsule slider inspired by the Ambient Mode UI */
-export function VerticalTactileFader({
+export const VerticalTactileFader = React.memo(function VerticalTactileFader({
   value,
   accent,
   height = 148,
   onChange,
+  onDragStateChange,
   accessibilityLabel,
 }: {
   value: number;
   accent: string;
   height?: number;
   onChange: (val: number) => void;
+  onDragStateChange?: (dragging: boolean) => void;
   accessibilityLabel?: string;
 }) {
+  const [draftVal, setDraftVal] = useState<number | null>(null);
+  const displayVal = draftVal ?? value;
+
   const trackRef = useRef<View>(null);
   const metricsRef = useRef({ y: 0, height: 0, ready: false });
-  const lastSnapRef = useRef<number | null>(null);
+  const latestValRef = useRef(displayVal);
+  const lastCommitTsRef = useRef(0);
+  const lastHapticStepRef = useRef(Math.round(displayVal * 20));
+  const rafRef = useRef<number | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onDragStateChangeRef = useRef(onDragStateChange);
+  onDragStateChangeRef.current = onDragStateChange;
 
-  const updateFromPageY = (pageY: number) => {
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      onDragStateChangeRef.current?.(false);
+    };
+  }, []);
+
+  const applyValue = (next: number, immediate = false) => {
+    if (next === latestValRef.current && !immediate) return;
+    latestValRef.current = next;
+
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        setDraftVal(latestValRef.current);
+      });
+    }
+
+    const step = Math.round(next * 20);
+    if (step !== lastHapticStepRef.current) {
+      lastHapticStepRef.current = step;
+      if (step === 0 || step === 20) haptics.light();
+      else haptics.tick();
+    }
+
+    const now = Date.now();
+    if (immediate || now - lastCommitTsRef.current >= COMMIT_THROTTLE_MS) {
+      lastCommitTsRef.current = now;
+      onChangeRef.current(next);
+    }
+  };
+
+  const updateFromPageY = (pageY: number, immediate = false) => {
     const { y, height: h, ready } = metricsRef.current;
     if (!ready || h <= 0) return;
     const raw = 1 - (pageY - y) / h;
     const clamped = Math.max(0, Math.min(1, raw));
-    const next = clamped < 0.02 ? 0 : clamped > 0.98 ? 1 : Number(clamped.toFixed(2));
-    if ((next === 0 || next === 1) && lastSnapRef.current !== next) {
-      haptics.tick();
+    const next = clamped < 0.02 ? 0 : clamped > 0.98 ? 1 : Math.round(clamped * 100) / 100;
+    applyValue(next, immediate);
+  };
+
+  const finishDrag = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
-    lastSnapRef.current = next;
-    onChangeRef.current(next);
+    setDraftVal(null);
+    onDragStateChangeRef.current?.(false);
+    onChangeRef.current(latestValRef.current);
   };
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_evt, gs) => Math.abs(gs.dy) > 4,
+      onStartShouldSetPanResponderCapture: () => true,
+      onMoveShouldSetPanResponder: (_evt, gs) => Math.abs(gs.dy) > 3,
+      onMoveShouldSetPanResponderCapture: (_evt, gs) => Math.abs(gs.dy) > 3,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
-        metricsRef.current.ready = false;
-        const pageY = evt.nativeEvent.pageY;
-        trackRef.current?.measureInWindow((_x, y, _w, h) => {
-          if (h > 0) {
-            metricsRef.current = { y, height: h, ready: true };
-            updateFromPageY(pageY);
-          }
-        });
+        const { pageY, locationY } = evt.nativeEvent;
+        lastCommitTsRef.current = 0;
+        onDragStateChangeRef.current?.(true);
+
+        if (metricsRef.current.height > 0 && typeof locationY === 'number') {
+          metricsRef.current = {
+            y: pageY - locationY,
+            height: metricsRef.current.height,
+            ready: true,
+          };
+          updateFromPageY(pageY, true);
+        } else {
+          trackRef.current?.measureInWindow((_x, y, _w, h) => {
+            if (h > 0) {
+              metricsRef.current = { y, height: h, ready: true };
+              updateFromPageY(pageY, true);
+            }
+          });
+        }
       },
-      onPanResponderMove: (evt, gestureState) => {
+      onPanResponderMove: (evt, gs) => {
         if (!metricsRef.current.ready) return;
-        const pageY = gestureState.moveY || evt.nativeEvent.pageY;
+        const pageY = gs.moveY || evt.nativeEvent.pageY;
         updateFromPageY(pageY);
       },
+      onPanResponderRelease: finishDrag,
+      onPanResponderTerminate: finishDrag,
     })
   ).current;
 
-  const pct = Math.max(0, Math.min(100, value * 100));
+  const pct = Math.max(0, Math.min(100, displayVal * 100));
 
   return (
     <View
@@ -251,7 +386,6 @@ export function VerticalTactileFader({
         Platform.OS === 'web' && ({ cursor: 'ns-resize', userSelect: 'none' } as object),
       ]}
     >
-      {/* Rising warm liquid fill */}
       <View
         pointerEvents="none"
         style={[
@@ -265,7 +399,6 @@ export function VerticalTactileFader({
         ]}
       />
 
-      {/* Crisp horizontal handle bar near the fill top */}
       {pct > 8 && (
         <View
           pointerEvents="none"
@@ -279,7 +412,6 @@ export function VerticalTactileFader({
         />
       )}
 
-      {/* Centered percentage readout near bottom */}
       <Text
         pointerEvents="none"
         style={[styles.vPctText, pct > 18 && { color: '#ffffff' }]}
@@ -288,7 +420,7 @@ export function VerticalTactileFader({
       </Text>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   eqWrap: {

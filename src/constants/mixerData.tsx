@@ -229,6 +229,7 @@ export interface UserPrefs {
   name: string;
   theme: ThemeId;
   mixWithOthers: boolean;
+  hapticsEnabled?: boolean;
   fadeOutSec: 5 | 10 | 30;
   breakBehavior: BreakBehavior;
   startupPresetId: string;
@@ -251,6 +252,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   name: '',
   theme: 'nebula',
   mixWithOthers: false,
+  hapticsEnabled: true,
   fadeOutSec: 10,
   breakBehavior: 'duck',
   startupPresetId: 'nebula-drift',
@@ -545,6 +547,48 @@ export const BUILT_IN_PRESETS: Preset[] = [
     supporterOnly: true,
     mix: { ...EMPTY_MIX, asmr_bamboo: 0.5, asmr_water_pour: 0.45, asmr_glass_tapping: 0.35 },
   },
+  {
+    id: 'asmr-close-tingles',
+    name: 'Close Tingles',
+    tag: 'Kisses + Mouth + Ear Air',
+    category: 'asmr',
+    builtIn: true,
+    supporterOnly: true,
+    mix: {
+      ...EMPTY_MIX,
+      asmr_mouth_sounds: 0.5,
+      asmr_kisses: 0.4,
+      asmr_ear_blowing: 0.45,
+    },
+  },
+  {
+    id: 'asmr-ear-melt',
+    name: 'Ear Melt',
+    tag: 'Licking + Breath + Whispers',
+    category: 'asmr',
+    builtIn: true,
+    supporterOnly: true,
+    mix: {
+      ...EMPTY_MIX,
+      asmr_slow_licking: 0.55,
+      asmr_soft_breathing: 0.4,
+      asmr_inaudible_whisper: 0.35,
+    },
+  },
+  {
+    id: 'asmr-velvet-kisses',
+    name: 'Velvet Kisses',
+    tag: 'Kisses + Wet Mouth + Air',
+    category: 'asmr',
+    builtIn: true,
+    supporterOnly: true,
+    mix: {
+      ...EMPTY_MIX,
+      asmr_wet_kisses: 0.5,
+      asmr_wet_mouth: 0.4,
+      asmr_ear_blowing: 0.35,
+    },
+  },
 ];
 
 export function normalizeMix(partial?: Partial<MixState>): MixState {
@@ -552,9 +596,15 @@ export function normalizeMix(partial?: Partial<MixState>): MixState {
 }
 
 export function mixesMatch(a: MixState, b: MixState) {
-  return (Object.keys(EMPTY_MIX) as TrackId[]).every(
-    (k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) < 0.025
-  );
+  const keys = new Set<TrackId>([
+    ...(Object.keys(EMPTY_MIX) as TrackId[]),
+    ...(Object.keys(a) as TrackId[]),
+    ...(Object.keys(b) as TrackId[]),
+  ]);
+  for (const k of keys) {
+    if (Math.abs((a[k] ?? 0) - (b[k] ?? 0)) >= 0.025) return false;
+  }
+  return true;
 }
 
 export function formatTime(totalSec: number) {
@@ -652,6 +702,8 @@ export function renderTrackIcon(id: TrackId, color: string, size = 20) {
       return <Flame size={size} color={color} strokeWidth={2} />;
     case 'wind':
     case 'asmr_whisper_wind':
+    case 'asmr_ear_blowing':
+    case 'asmr_soft_breathing':
       return <Wind size={size} color={color} strokeWidth={2} />;
     case 'birds':
       return <Bird size={size} color={color} strokeWidth={2} />;
@@ -664,6 +716,7 @@ export function renderTrackIcon(id: TrackId, color: string, size = 20) {
     case 'forest_stream':
     case 'asmr_bubbles':
     case 'asmr_water_pour':
+    case 'asmr_wet_mouth':
       return <Droplets size={size} color={color} strokeWidth={2} />;
     case 'crickets':
     case 'frogs':
@@ -684,6 +737,9 @@ export function renderTrackIcon(id: TrackId, color: string, size = 20) {
     case 'wind_chimes':
       return <Bell size={size} color={color} strokeWidth={2} />;
     case 'heartbeat':
+    case 'asmr_kisses':
+    case 'asmr_wet_kisses':
+    case 'asmr_cheek_kisses':
       return <Heart size={size} color={color} strokeWidth={2} />;
     case 'asmr_keyboard':
     case 'asmr_typewriter':
@@ -707,8 +763,14 @@ export function renderTrackIcon(id: TrackId, color: string, size = 20) {
     case 'asmr_clock_tick':
       return <Clock size={size} color={color} strokeWidth={2} />;
     case 'asmr_sand':
+    case 'asmr_tongue_click':
+    case 'asmr_lip_smack':
       return <Sparkles size={size} color={color} strokeWidth={2} />;
     case 'asmr_ear_massage':
+    case 'asmr_ear_licking':
+    case 'asmr_slow_licking':
+    case 'asmr_mouth_sounds':
+    case 'asmr_inaudible_whisper':
       return <Headphones size={size} color={color} strokeWidth={2} />;
     default:
       return <Volume2 size={size} color={color} strokeWidth={2} />;

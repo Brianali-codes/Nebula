@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Animated,
+  AppState,
   Easing,
   Linking,
   Modal,
@@ -30,7 +31,6 @@ import {
   Moon,
   RotateCcw,
   Share2,
-  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -40,7 +40,6 @@ import {
 import { TRACKS } from '../audio/mixerEngine';
 import {
   AOD_STYLES,
-  DEFAULT_AOD_CONFIG,
   DEFAULT_PREFS,
   FONTS,
   THEMES,
@@ -50,7 +49,6 @@ import {
   type ThemePalette,
 } from '../constants/mixerData';
 import { POMO_PRESETS, useMixer } from '../context/MixerContext';
-import { ZenFocusModal } from '../components/ZenFocusModal';
 import { AppText } from '../components/AppText';
 import { haptics } from '../utils/haptics';
 
@@ -158,7 +156,9 @@ export function SettingsScreen() {
     resetInsights,
   } = useMixer();
 
-  const [notifGranted, setNotifGranted] = useState(Platform.OS !== 'android');
+  const [notifGranted, setNotifGranted] = useState(
+    Platform.OS !== 'android' || Number(Platform.Version) < 33
+  );
   const [selectedTip, setSelectedTip] = useState<SupporterTier>('latte');
 
   const [codeDraft, setCodeDraft] = useState('');
@@ -166,7 +166,6 @@ export function SettingsScreen() {
 
   // Modals
   const [themeGalleryOpen, setThemeGalleryOpen] = useState(false);
-  const [zenAodStudioOpen, setZenAodStudioOpen] = useState(false);
   const [sceneModalOpen, setSceneModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
@@ -175,6 +174,37 @@ export function SettingsScreen() {
   const [backupStatus, setBackupStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Sync with actual Android notification permission on mount & app resume
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+
+    let mounted = true;
+    const checkPermission = async () => {
+      if (Number(Platform.Version) < 33) {
+        if (mounted) setNotifGranted(true);
+        return;
+      }
+      try {
+        const granted = await PermissionsAndroid.check(
+          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+        );
+        if (mounted) setNotifGranted(granted);
+      } catch {
+        // Ignore check errors
+      }
+    };
+
+    checkPermission();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') checkPermission();
+    });
+
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, []);
 
   const orbPulseAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -209,12 +239,6 @@ export function SettingsScreen() {
 
   const asmrCount = useMemo(() => TRACKS.filter((t) => t.category === 'asmr').length, []);
   const proAodCount = useMemo(() => AOD_STYLES.filter((s) => s.supporterOnly).length, []);
-  const activeAodStyle = useMemo(
-    () =>
-      AOD_STYLES.find((s) => s.id === (prefs.aod?.styleId ?? DEFAULT_AOD_CONFIG.styleId)) ??
-      AOD_STYLES[0],
-    [prefs.aod?.styleId]
-  );
 
   const standardThemes = useMemo(
     () => (Object.values(THEMES) as ThemePalette[]).filter((t) => !t.supporterOnly),
@@ -272,22 +296,31 @@ export function SettingsScreen() {
   };
 
   const requestAndroidNotifications = async () => {
+    if (notifGranted) return;
     haptics.light();
-    if (Platform.OS !== 'android') {
+    if (Platform.OS !== 'android' || Number(Platform.Version) < 33) {
       setNotifGranted(true);
       return;
     }
     try {
-      if (Number(Platform.Version) >= 33) {
-        const res = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
-        );
-        const granted = res === PermissionsAndroid.RESULTS.GRANTED;
-        setNotifGranted(granted);
-        showToast(granted ? 'Notifications enabled.' : 'Notification permission denied.');
-      } else {
+      const alreadyGranted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+      );
+      if (alreadyGranted) {
+        setNotifGranted(true);
+        return;
+      }
+
+      const res = await PermissionsAndroid.request(
+        PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+      );
+      if (res === PermissionsAndroid.RESULTS.GRANTED) {
         setNotifGranted(true);
         showToast('Notifications enabled.');
+      } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        Linking.openSettings().catch(() => {});
+      } else {
+        showToast('Notification permission denied.');
       }
     } catch {
       setNotifGranted(false);
@@ -495,8 +528,8 @@ export function SettingsScreen() {
                     borderColor: activeSupporterTheme
                       ? `${activeSupporterTheme.accent}66`
                       : isSupporter
-                      ? 'rgba(250,204,21,0.34)'
-                      : 'rgba(255,255,255,0.09)',
+                        ? 'rgba(250,204,21,0.34)'
+                        : 'rgba(255,255,255,0.09)',
                   },
                   pressed && { transform: [{ scale: 0.98 }] },
                 ]}
@@ -526,8 +559,8 @@ export function SettingsScreen() {
                       {activeSupporterTheme
                         ? activeSupporterTheme.label
                         : isSupporter
-                        ? 'All unlocked'
-                        : 'Preview palettes'}
+                          ? 'All unlocked'
+                          : 'Preview palettes'}
                     </AppText>
                   </View>
                 </View>
@@ -545,30 +578,6 @@ export function SettingsScreen() {
                 </View>
               </Pressable>
             </View>
-
-            <View style={styles.divider} />
-
-            {/* Launch Live Zen AOD Customizer */}
-            <Pressable
-              onPress={() => {
-                haptics.light();
-                setZenAodStudioOpen(true);
-              }}
-              style={styles.navRow}
-            >
-              <View style={[styles.iconBox, { backgroundColor: `${dominantAccent}1A` }]}>
-                <Smartphone size={15} color={dominantAccent} />
-              </View>
-              <View style={styles.rowText}>
-                <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Zen AOD Screen
-                </AppText>
-                <AppText variant="caption" color="#a1a1aa" numberOfLines={1}>
-                  {activeAodStyle.name} · Live Studio
-                </AppText>
-              </View>
-              <ChevronRight size={16} color="#71717a" />
-            </Pressable>
           </View>
         </View>
 
@@ -594,6 +603,28 @@ export function SettingsScreen() {
                 onToggle={() => {
                   haptics.tick();
                   updatePrefs({ mixWithOthers: !prefs.mixWithOthers });
+                }}
+              />
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.rowItem}>
+              <View style={styles.rowText}>
+                <AppText variant="body" weight="bold" color="#f4f4f5">
+                  Tactile Haptics
+                </AppText>
+                <AppText variant="caption" color="#a1a1aa">
+                  Subtle vibration detents on faders & taps
+                </AppText>
+              </View>
+              <StudioToggle
+                value={prefs.hapticsEnabled !== false}
+                accent={dominantAccent}
+                onToggle={() => {
+                  const next = prefs.hapticsEnabled === false;
+                  updatePrefs({ hapticsEnabled: next });
+                  if (next) haptics.light();
                 }}
               />
             </View>
@@ -1131,16 +1162,9 @@ export function SettingsScreen() {
         </View>
 
         <AppText variant="caption" color="#52525b" style={styles.footerVersion}>
-          Nebula v1.0.0 
+          Nebula v1.0.0
         </AppText>
       </ScrollView>
-
-      {/* Launches real full-screen AOD with live Customizer sheet open */}
-      <ZenFocusModal
-        visible={zenAodStudioOpen}
-        initialCustomize
-        onClose={() => setZenAodStudioOpen(false)}
-      />
 
       {/* Supporter Theme Gallery Modal */}
       <Modal
@@ -1498,6 +1522,7 @@ const styles = StyleSheet.create({
   rowItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
   },
   navRow: {
@@ -1510,6 +1535,7 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+
   iconBox: {
     width: 34,
     height: 34,

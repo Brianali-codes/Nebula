@@ -1,6 +1,28 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { EMPTY_MIX, mixerEngine, TRACKS, type TrackId, type TrackMeta } from '../audio/mixerEngine';
+import {
+  EMPTY_MIX,
+  mixerEngine,
+  TRACKS,
+  type TrackCategory,
+  type TrackId,
+  type TrackMeta,
+} from '../audio/mixerEngine';
+import {
+  loadCustomTracks,
+  removeCustomTrack,
+  saveNewCustomTrack,
+  toCustomTrackMeta,
+  type StoredCustomTrack,
+} from '../utils/customTracks';
 import {
   BUILT_IN_PRESETS,
   DEFAULT_PREFS,
@@ -12,6 +34,7 @@ import {
   type ThemePalette,
   type UserPrefs,
 } from '../constants/mixerData';
+import { haptics } from '../utils/haptics';
 import {
   buildInsightsSummary,
   computeCurrentStreak,
@@ -57,6 +80,18 @@ interface MixerContextValue {
   applyMix: (nextMix: Partial<MixState>) => void;
   randomizeMix: () => void;
   clearMix: () => void;
+
+  // Custom uploaded tracks
+  customTracks: TrackMeta[];
+  allTracks: TrackMeta[];
+  addCustomTrack: (input: {
+    sourceUri: string;
+    ext: string;
+    name: string;
+    category: TrackCategory;
+    accent: string;
+  }) => Promise<TrackMeta | null>;
+  deleteCustomTrack: (id: TrackId) => Promise<void>;
 
   // Presets
   allPresets: Preset[];
@@ -105,7 +140,18 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
   const [masterVol, setMasterVolState] = useState(0.85);
   const [mix, setMix] = useState<MixState>(BUILT_IN_PRESETS[0].mix);
   const [customPresets, setCustomPresets] = useState<Preset[]>([]);
+  const [storedCustoms, setStoredCustoms] = useState<StoredCustomTrack[]>([]);
   const [prefs, setPrefs] = useState<UserPrefs>(DEFAULT_PREFS);
+
+  const customTracks = useMemo(
+    () => storedCustoms.map(toCustomTrackMeta),
+    [storedCustoms]
+  );
+
+  const allTracks = useMemo(
+    () => [...customTracks, ...TRACKS],
+    [customTracks]
+  );
 
   // Sleep timer state
   const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
@@ -183,14 +229,24 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(id);
   }, [isPlaying]);
 
-  // Hydrate saved presets, preferences, and startup scene
+  // Hydrate saved custom tracks, presets, preferences, and startup scene
   useEffect(() => {
     mixerEngine.init((externalPlaying) => {
       setIsPlaying(externalPlaying);
     });
 
-    AsyncStorage.multiGet([PRESETS_STORAGE_KEY, PREFS_STORAGE_KEY])
-      .then((entries) => {
+    Promise.all([
+      AsyncStorage.multiGet([PRESETS_STORAGE_KEY, PREFS_STORAGE_KEY]),
+      loadCustomTracks(),
+    ])
+      .then(([entries, loadedCustomTracks]) => {
+        if (loadedCustomTracks.length > 0) {
+          loadedCustomTracks.forEach((item) =>
+            mixerEngine.registerCustomTrack(toCustomTrackMeta(item))
+          );
+          setStoredCustoms(loadedCustomTracks);
+        }
+
         const presetsRaw = entries[0]?.[1];
         const prefsRaw = entries[1]?.[1];
 
@@ -206,7 +262,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
               mix: normalizeMix(p.mix),
             }));
             setCustomPresets(loadedCustom);
-          } catch { }
+          } catch {}
         }
 
         if (prefsRaw) {
@@ -219,6 +275,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
             };
             setPrefs(merged);
             mixerEngine.setMixWithOthers(merged.mixWithOthers);
+            haptics.setEnabled(merged.hapticsEnabled !== false);
 
             const startup = [...BUILT_IN_PRESETS, ...loadedCustom].find(
               (p) => p.id === merged.startupPresetId
@@ -229,7 +286,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
                 mixerEngine.setTrackVolume(id, startup.mix[id])
               );
             }
-          } catch { }
+          } catch {}
         }
       })
       .finally(() => {
@@ -344,24 +401,57 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
       mixerEngine.pause(false);
       setIsPlaying(false);
     } else {
-      (Object.keys(EMPTY_MIX) as TrackId[]).forEach((id) =>
-        mixerEngine.setTrackVolume(id, mix[id] ?? 0)
-      );
+      allTracks.forEach((t) => mixerEngine.setTrackVolume(t.id, mix[t.id] ?? 0));
       mixerEngine.setMasterVolume(masterVol);
       await mixerEngine.play(true);
       setIsPlaying(true);
     }
   };
 
-  const setTrackVolume = (id: TrackId, value: number) => {
+  const setTrackVolume = useCallback((id: TrackId, value: number) => {
     setMix((prev) => ({ ...prev, [id]: value }));
     mixerEngine.setTrackVolume(id, value);
-  };
+  }, []);
 
-  const setMasterVolume = (value: number) => {
+  const setMasterVolume = useCallback((value: number) => {
     setMasterVolState(value);
     mixerEngine.setMasterVolume(value);
-  };
+  }, []);
+
+  const addCustomTrack = useCallback(
+    async (input: {
+      sourceUri: string;
+      ext: string;
+      name: string;
+      category: TrackCategory;
+      accent: string;
+    }) => {
+      const nextList = await saveNewCustomTrack(input);
+      const created = nextList[0];
+      if (created) {
+        const meta = toCustomTrackMeta(created);
+        mixerEngine.registerCustomTrack(meta);
+        setMix((prev) => ({ ...prev, [created.id]: 0.55 }));
+        mixerEngine.setTrackVolume(created.id, 0.55);
+        setStoredCustoms(nextList);
+        return meta;
+      }
+      setStoredCustoms(nextList);
+      return null;
+    },
+    []
+  );
+
+  const deleteCustomTrack = useCallback(async (id: TrackId) => {
+    setMix((prev) => {
+      const next = { ...prev };
+      delete (next as Record<string, number>)[id];
+      return next;
+    });
+    mixerEngine.unregisterCustomTrack(id);
+    const nextList = await removeCustomTrack(id);
+    setStoredCustoms(nextList);
+  }, []);
 
   const applyMix = (nextMix: Partial<MixState>) => {
     const full = normalizeMix(nextMix);
@@ -391,7 +481,8 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
   const saveCustomPreset = async (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const activeNames = TRACKS.filter((t) => (mix[t.id] ?? 0) > 0.05)
+    const activeNames = allTracks
+      .filter((t) => (mix[t.id] ?? 0) > 0.05)
       .slice(0, 2)
       .map((t) => t.name.split(' ')[0])
       .join(' + ');
@@ -518,6 +609,9 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     if (typeof patch.mixWithOthers === 'boolean') {
       await mixerEngine.setMixWithOthers(patch.mixWithOthers);
     }
+    if (typeof patch.hapticsEnabled === 'boolean') {
+      haptics.setEnabled(patch.hapticsEnabled);
+    }
     await AsyncStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
   };
 
@@ -537,12 +631,18 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     [allPresets, mix]
   );
 
+  const activeTracks = useMemo(
+    () => allTracks.filter((t) => (mix[t.id] ?? 0) > 0.01),
+    [allTracks, mix]
+  );
+
   // Sync active scene title to the notification / lock-screen controls
   useEffect(() => {
-    mixerEngine.setNowPlayingTitle(activePreset?.name ?? 'Custom Mix');
-  }, [activePreset]);
-
-  const activeTracks = useMemo(() => TRACKS.filter((t) => (mix[t.id] ?? 0) > 0.01), [mix]);
+    const title =
+      activePreset?.name ??
+      (activeTracks.length === 1 ? activeTracks[0].name : 'Custom Mix');
+    mixerEngine.setNowPlayingTitle(title);
+  }, [activePreset, activeTracks]);
 
   const dominantAccent = theme.accent;
 
@@ -569,6 +669,10 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
         applyMix,
         randomizeMix,
         clearMix,
+        customTracks,
+        allTracks,
+        addCustomTrack,
+        deleteCustomTrack,
         allPresets,
         customPresets,
         activePreset,
