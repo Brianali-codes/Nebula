@@ -1190,7 +1190,7 @@ export function SettingsScreen() {
         </View>
 
         <AppText variant="caption" color="#52525b" style={styles.footerVersion}>
-          Nebula v1.1.0
+          Nebula v1.0.0
         </AppText>
       </ScrollView>
 

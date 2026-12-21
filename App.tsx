@@ -19,6 +19,7 @@ import { FONTS } from './src/constants/mixerData';
 import { MixerProvider, useMixer } from './src/context/MixerContext';
 import { BottomDockTabs } from './src/components/BottomDockTabs';
 import { AnimatedSplash } from './src/components/AnimatedSplash';
+import { UpdatePromptModal } from './src/components/UpdatePromptModal';
 import { MixerScreen } from './src/screens/MixerScreen';
 import { ScenesScreen } from './src/screens/ScenesScreen';
 import { FocusScreen } from './src/screens/FocusScreen';
@@ -62,7 +63,7 @@ function RootNavigator() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <StatusBar barStyle="light-content" backgroundColor={theme.bg} />
+      <StatusBar barStyle="light-content" />
 
       {isHydrated &&
         (!prefs.hasOnboarded ? (
@@ -81,6 +82,8 @@ function RootNavigator() {
             </Tab.Navigator>
           </NavigationContainer>
         ))}
+
+      {splashDone && <UpdatePromptModal />}
 
       {!splashDone && (
         <AnimatedSplash
