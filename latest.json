@@ -1,0 +1,10 @@
+{
+  "version": "1.0.1",
+  "releaseDate": "2026-12-21",
+  "downloadUrl": "https://github.com/Brianali-codes/Nebula/releases/latest",
+  "forceUpdate": false,
+  "changelog": [
+    "Test update modal live from GitHub",
+    "Verified automatic latest.json hosting"
+  ]
+}
