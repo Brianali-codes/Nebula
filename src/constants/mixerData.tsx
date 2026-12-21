@@ -22,7 +22,6 @@ import {
   Home,
   Keyboard,
   Moon,
-  Music,
   Pencil,
   Plane,
   Radio,
@@ -59,18 +58,38 @@ export type BreakBehavior = 'duck' | 'pause' | 'keep';
 export type SupporterTier = 'espresso' | 'latte' | 'studio';
 
 export type AodStyleId =
-  // 4 Free Defaults
+  // 15 Free Defaults
   | 'minimal'
   | 'stacked'
   | 'retro_mono'
   | 'classic_serif'
-  // 6 Supporter Pro
+  | 'ultra_thin'
+  | 'split_card'
+  | 'side_rail'
+  | 'corner_bracket'
+  | 'underline_glow'
+  | 'outlined_num'
+  | 'diagonal_split'
+  | 'vertical_stack'
+  | 'swiss_grid'
+  | 'zen_circle'
+  | 'roman_classic'
+  // 15 Supporter Pro
   | 'neon_pulse'
   | 'cyber_matrix'
   | 'horizon_split'
   | 'halo_ring'
   | 'flip_desk'
-  | 'astral_dot';
+  | 'astral_dot'
+  | 'analog_minimal'
+  | 'seven_seg'
+  | 'radial_arc'
+  | 'radar_sweep'
+  | 'binary_led'
+  | 'aurora_halo'
+  | 'solar_eclipse'
+  | 'kinetic_bars'
+  | 'polar_clock';
 
 export type AodFontId = 'sans' | 'mono' | 'serif' | 'condensed';
 
@@ -107,75 +126,39 @@ export const DEFAULT_AOD_CONFIG: AodConfig = {
 };
 
 export const AOD_STYLES: AodStylePreset[] = [
-  // 4 Free Default AOD Screens
-  {
-    id: 'minimal',
-    name: 'Pure Minimal',
-    subtitle: 'Clean OLED clock & muted date',
-    defaultFont: 'sans',
-  },
-  {
-    id: 'stacked',
-    name: 'Stacked Bold',
-    subtitle: 'Large vertical HH / MM layout',
-    defaultFont: 'condensed',
-  },
-  {
-    id: 'retro_mono',
-    name: 'Terminal Mono',
-    subtitle: 'Crisp fixed-width studio readout',
-    defaultFont: 'mono',
-  },
-  {
-    id: 'classic_serif',
-    name: 'Editorial Serif',
-    subtitle: 'Calm bedside serif with hairline',
-    defaultFont: 'serif',
-  },
+  // 15 Free Default AOD Screens
+  { id: 'minimal', name: 'Pure Minimal', subtitle: 'Clean OLED clock & 60s hairline', defaultFont: 'sans' },
+  { id: 'stacked', name: 'Stacked Bold', subtitle: 'Vertical HH / MM with accent rail', defaultFont: 'condensed' },
+  { id: 'retro_mono', name: 'Terminal Mono', subtitle: 'Fixed-width studio readout', defaultFont: 'mono' },
+  { id: 'classic_serif', name: 'Editorial Serif', subtitle: 'Calm bedside serif with hairline', defaultFont: 'serif' },
+  { id: 'ultra_thin', name: 'Airy Light', subtitle: 'Wide-tracked digits & dot separator', defaultFont: 'sans' },
+  { id: 'split_card', name: 'Glass Pill', subtitle: 'Sleek hairline capsule frame', defaultFont: 'sans' },
+  { id: 'side_rail', name: 'Studio Rail', subtitle: 'Side-mounted live progress bar', defaultFont: 'condensed' },
+  { id: 'corner_bracket', name: 'Viewfinder', subtitle: 'Minimalist corner crop brackets', defaultFont: 'mono' },
+  { id: 'underline_glow', name: 'Horizon Line', subtitle: 'Tapered accent bar beneath time', defaultFont: 'sans' },
+  { id: 'outlined_num', name: 'Outline Wire', subtitle: 'Hollow OLED stroke-only numerals', defaultFont: 'condensed' },
+  { id: 'diagonal_split', name: 'Diagonal Slash', subtitle: 'Angled accent divider between digits', defaultFont: 'sans' },
+  { id: 'vertical_stack', name: 'Center Pillar', subtitle: 'Centered stacked hours & minutes', defaultFont: 'condensed' },
+  { id: 'swiss_grid', name: 'Swiss Typo', subtitle: 'Precision hairline cross-grid', defaultFont: 'sans' },
+  { id: 'zen_circle', name: 'Zen Ring', subtitle: 'Single whisper-thin circular halo', defaultFont: 'serif' },
+  { id: 'roman_classic', name: 'Roman Hours', subtitle: 'Classic Roman hour with digital min', defaultFont: 'serif' },
 
-  // 6 Premium Supporter AOD Screens
-  {
-    id: 'neon_pulse',
-    name: 'Neon Glow',
-    subtitle: 'Soft theme-colored luminous digits',
-    defaultFont: 'sans',
-    supporterOnly: true,
-  },
-  {
-    id: 'cyber_matrix',
-    name: 'Matrix Grid',
-    subtitle: 'Bracketed telemetry & live readout',
-    defaultFont: 'mono',
-    supporterOnly: true,
-  },
-  {
-    id: 'horizon_split',
-    name: 'Horizon Split',
-    subtitle: 'Accent divider separating time & scene',
-    defaultFont: 'condensed',
-    supporterOnly: true,
-  },
-  {
-    id: 'halo_ring',
-    name: 'Eclipse Halo',
-    subtitle: 'Whisper-thin ambient ring frame',
-    defaultFont: 'sans',
-    supporterOnly: true,
-  },
-  {
-    id: 'flip_desk',
-    name: 'Retro Flip',
-    subtitle: 'OLED split-flap bedside clock tiles',
-    defaultFont: 'condensed',
-    supporterOnly: true,
-  },
-  {
-    id: 'astral_dot',
-    name: 'Astral Orbit',
-    subtitle: 'Single orbiting satellite in deep black',
-    defaultFont: 'serif',
-    supporterOnly: true,
-  },
+  // 15 Supporter Pro AOD Screens
+  { id: 'neon_pulse', name: 'Neon Glow', subtitle: 'Luminous digits & breathing frame', defaultFont: 'sans', supporterOnly: true },
+  { id: 'cyber_matrix', name: 'Matrix Grid', subtitle: '5x7 LED dot-matrix telemetry', defaultFont: 'mono', supporterOnly: true },
+  { id: 'horizon_split', name: 'Horizon Wave', subtitle: '13-bar live acoustic wave divider', defaultFont: 'condensed', supporterOnly: true },
+  { id: 'halo_ring', name: 'Eclipse Halo', subtitle: '60-tick watch bezel & sweeping orb', defaultFont: 'sans', supporterOnly: true },
+  { id: 'flip_desk', name: 'Retro Flip', subtitle: '3D mechanical split-flap tiles', defaultFont: 'condensed', supporterOnly: true },
+  { id: 'astral_dot', name: 'Astral Orbit', subtitle: 'Dual celestial orbits & starfield', defaultFont: 'serif', supporterOnly: true },
+  { id: 'analog_minimal', name: 'Bauhaus Dial', subtitle: 'Minimalist analog watch hands', defaultFont: 'sans', supporterOnly: true },
+  { id: 'seven_seg', name: 'Retro 7-Seg', subtitle: 'Authentic 7-segment digital readout', defaultFont: 'mono', supporterOnly: true },
+  { id: 'radial_arc', name: 'Chrono Arc', subtitle: 'Sweeping radial progress ring', defaultFont: 'sans', supporterOnly: true },
+  { id: 'radar_sweep', name: 'Sonar Dial', subtitle: 'Concentric radar rings & marker', defaultFont: 'mono', supporterOnly: true },
+  { id: 'binary_led', name: 'Binary Matrix', subtitle: 'BCD LED dot matrix & readout', defaultFont: 'mono', supporterOnly: true },
+  { id: 'aurora_halo', name: 'Aurora Frame', subtitle: 'Dual-tone gradient OLED bezel', defaultFont: 'sans', supporterOnly: true },
+  { id: 'solar_eclipse', name: 'Solar Eclipse', subtitle: 'Crescent corona crown above time', defaultFont: 'serif', supporterOnly: true },
+  { id: 'kinetic_bars', name: 'Equalizer Deck', subtitle: 'Flanking live stereo wave bars', defaultFont: 'condensed', supporterOnly: true },
+  { id: 'polar_clock', name: 'Polar Rings', subtitle: 'Triple concentric H / M / S arcs', defaultFont: 'sans', supporterOnly: true },
 ];
 
 export const AOD_FONT_OPTIONS: {
@@ -230,6 +213,7 @@ export interface UserPrefs {
   theme: ThemeId;
   mixWithOthers: boolean;
   hapticsEnabled?: boolean;
+  autoAodOnCharge?: boolean;
   fadeOutSec: 5 | 10 | 30;
   breakBehavior: BreakBehavior;
   startupPresetId: string;
@@ -253,6 +237,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   theme: 'nebula',
   mixWithOthers: false,
   hapticsEnabled: true,
+  autoAodOnCharge: false,
   fadeOutSec: 10,
   breakBehavior: 'duck',
   startupPresetId: 'nebula-drift',

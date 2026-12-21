@@ -15,6 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Bell,
@@ -138,6 +139,7 @@ function StudioToggle({
 }
 
 export function SettingsScreen() {
+  const isFocused = useIsFocused();
   const {
     isPlaying,
     masterVol,
@@ -206,8 +208,10 @@ export function SettingsScreen() {
     };
   }, []);
 
+  // Paused when tab is unfocused
   const orbPulseAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    if (!isFocused) return;
     const useNative = Platform.OS !== 'web';
     const loop = Animated.loop(
       Animated.sequence([
@@ -227,7 +231,7 @@ export function SettingsScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [isPlaying, orbPulseAnim]);
+  }, [isFocused, isPlaying, orbPulseAnim]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -578,6 +582,30 @@ export function SettingsScreen() {
                 </View>
               </Pressable>
             </View>
+
+            {Platform.OS !== 'web' && (
+              <>
+                <View style={styles.divider} />
+                <View style={styles.rowItem}>
+                  <View style={styles.rowText}>
+                    <AppText variant="body" weight="bold" color="#f4f4f5">
+                      Auto-launch Zen Mode
+                    </AppText>
+                    <AppText variant="caption" color="#a1a1aa">
+                      Open AOD automatically when plugged in
+                    </AppText>
+                  </View>
+                  <StudioToggle
+                    value={Boolean(prefs.autoAodOnCharge)}
+                    accent={dominantAccent}
+                    onToggle={() => {
+                      haptics.tick();
+                      updatePrefs({ autoAodOnCharge: !prefs.autoAodOnCharge });
+                    }}
+                  />
+                </View>
+              </>
+            )}
           </View>
         </View>
 
@@ -1162,7 +1190,7 @@ export function SettingsScreen() {
         </View>
 
         <AppText variant="caption" color="#52525b" style={styles.footerVersion}>
-          Nebula v1.0.0
+          Nebula v1.1.0
         </AppText>
       </ScrollView>
 

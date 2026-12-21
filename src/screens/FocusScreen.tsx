@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Coffee,
@@ -42,7 +42,7 @@ const BREAK_OPTIONS: { id: BreakBehavior; label: string }[] = [
 ];
 
 const SLEEP_DURATIONS = [15, 30, 45, 60, 90];
-const DIAL_TICKS = 36;
+const DIAL_TICKS = 41;
 
 const POMO_MIN = 5;
 const POMO_MAX = 90;
@@ -51,7 +51,7 @@ const SLEEP_MAX = 120;
 const STEP_MIN = 5;
 
 function formatEndClock(minutesFromNow: number): string {
-  const target = new Date(Date.now() + minutesFromNow * 60 * 1000);
+  const target = new Date(Date.now() + Math.max(1, minutesFromNow) * 60 * 1000);
   return target.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
@@ -65,10 +65,11 @@ function minutesToRatio(minutes: number, min: number, max: number): number {
   return Math.max(0, Math.min(1, (minutes - min) / (max - min)));
 }
 
-/** Interactive rotary tick-arc thermostat dial */
+/** Interactive rotary studio dial with major/minor index ticks */
 function RadialTimerDial({
   progress,
   accent,
+  innerBg,
   eyebrowText,
   timeText,
   subText,
@@ -84,6 +85,7 @@ function RadialTimerDial({
 }: {
   progress: number;
   accent: string;
+  innerBg: string;
   eyebrowText: string | null;
   timeText: string;
   subText: string;
@@ -97,8 +99,8 @@ function RadialTimerDial({
   onDragChange: (minutes: number) => void;
   onDragEnd: (minutes: number) => void;
 }) {
-  const size = 252;
-  const radius = 108;
+  const size = 256;
+  const radius = 110;
   const center = size / 2;
 
   const dialRef = useRef<View>(null);
@@ -182,9 +184,10 @@ function RadialTimerDial({
       const ratio = i / (DIAL_TICKS - 1);
       const deg = -135 + ratio * 270;
       const rad = ((deg - 90) * Math.PI) / 180;
+      const major = i % 5 === 0;
       const x = center + radius * Math.cos(rad);
       const y = center + radius * Math.sin(rad);
-      arr.push({ idx: i, ratio, deg, x, y });
+      arr.push({ idx: i, ratio, deg, x, y, major });
     }
     return arr;
   }, [center, radius]);
@@ -210,6 +213,8 @@ function RadialTimerDial({
     >
       {ticks.map((t) => {
         const lit = t.ratio <= clampedProgress && clampedProgress > 0;
+        const tickH = t.major ? 14 : 8;
+        const tickW = t.major ? 2.6 : 1.8;
         return (
           <View
             key={t.idx}
@@ -217,9 +222,15 @@ function RadialTimerDial({
             style={[
               styles.dialTick,
               {
-                left: t.x - 1.5,
-                top: t.y - 6,
-                backgroundColor: lit ? accent : 'rgba(255,255,255,0.12)',
+                width: tickW,
+                height: tickH,
+                left: t.x - tickW / 2,
+                top: t.y - tickH / 2,
+                backgroundColor: lit
+                  ? accent
+                  : t.major
+                    ? 'rgba(255,255,255,0.22)'
+                    : 'rgba(255,255,255,0.09)',
                 transform: [{ rotate: `${t.deg}deg` }],
               },
             ]}
@@ -233,9 +244,9 @@ function RadialTimerDial({
           style={[
             styles.dialKnobOuter,
             {
-              left: knobX - 11,
-              top: knobY - 11,
-              backgroundColor: `${accent}38`,
+              left: knobX - 12,
+              top: knobY - 12,
+              backgroundColor: `${accent}36`,
               transform: [{ scale: isDragging ? 1.25 : 1 }],
             },
           ]}
@@ -251,28 +262,38 @@ function RadialTimerDial({
         style={({ pressed }) => [
           styles.dialInnerOrb,
           {
+            backgroundColor: innerBg,
             borderColor: isDragging
               ? accent
               : isRunning
-              ? `${accent}55`
-              : 'rgba(255,255,255,0.08)',
+                ? `${accent}55`
+                : 'rgba(255,255,255,0.09)',
           },
           pressed && !isDragging && { transform: [{ scale: 0.97 }] },
         ]}
       >
+        <View style={styles.dialInnerHalo} pointerEvents="none" />
+
         {eyebrowText && (
-          <AppText
-            variant="eyebrow"
-            weight="extraBold"
-            color={isDragging ? accent : '#71717a'}
-            style={styles.dialModeCap}
-          >
-            {eyebrowText}
-          </AppText>
+          <View style={styles.dialEyebrowRow}>
+            {isRunning && !isDragging && (
+              <View style={[styles.livePulseDot, { backgroundColor: accent }]} />
+            )}
+            <AppText
+              variant="eyebrow"
+              weight="extraBold"
+              color={isDragging || isRunning ? accent : '#71717a'}
+              style={styles.dialModeCap}
+            >
+              {eyebrowText}
+            </AppText>
+          </View>
         )}
+
         <AppText variant="display" weight="bold" color="#ffffff" style={styles.dialClock}>
           {timeText}
         </AppText>
+
         <AppText variant="caption" weight="semiBold" color="#a1a1aa" style={styles.microText}>
           {subText}
         </AppText>
@@ -283,6 +304,7 @@ function RadialTimerDial({
 
 export function FocusScreen() {
   const navigation = useNavigation();
+  const isFocused = useIsFocused();
   const { width } = useWindowDimensions();
   const isWide = width >= 660;
 
@@ -316,14 +338,16 @@ export function FocusScreen() {
   } = useMixer();
 
   const [mode, setMode] = useState<'pomodoro' | 'sleep'>('pomodoro');
-
-  // Rotary drag draft state
   const [isDraggingDial, setIsDraggingDial] = useState(false);
   const [draftMinutes, setDraftMinutes] = useState<number | null>(null);
   const [preferredSleepMin, setPreferredSleepMin] = useState<number>(30);
 
   const isSupporter = Boolean(prefs.supporterTier);
   const asmrTracks = useMemo(() => TRACKS.filter((t) => t.category === 'asmr'), []);
+  const activeAsmrCount = useMemo(
+    () => (isSupporter ? asmrTracks.filter((t) => (mix[t.id] ?? 0) > 0.01).length : 0),
+    [asmrTracks, isSupporter, mix]
+  );
 
   const stageAccent =
     mode === 'pomodoro' && pomoPhase === 'break' ? '#34d399' : dominantAccent;
@@ -331,42 +355,35 @@ export function FocusScreen() {
   const isTimerActive =
     mode === 'pomodoro' ? pomoRunning : sleepSecondsLeft !== null;
 
+  // Signature top-right pulsing orb (paused when tab is unfocused)
   const auraAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (!isPlaying && !isTimerActive && !isDraggingDial) {
-      auraAnim.stopAnimation();
-      Animated.timing(auraAnim, {
-        toValue: 0,
-        duration: 400,
-        useNativeDriver: Platform.OS !== 'web',
-      }).start();
-      return;
-    }
-
+    if (!isFocused) return;
+    const useNative = Platform.OS !== 'web';
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(auraAnim, {
           toValue: 1,
-          duration: 3400,
+          duration: isPlaying || isTimerActive ? 3000 : 4200,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: useNative,
         }),
         Animated.timing(auraAnim, {
           toValue: 0,
-          duration: 3400,
+          duration: isPlaying || isTimerActive ? 3000 : 4200,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: Platform.OS !== 'web',
+          useNativeDriver: useNative,
         }),
       ])
     );
     loop.start();
     return () => loop.stop();
-  }, [isPlaying, isTimerActive, isDraggingDial, auraAnim]);
+  }, [isFocused, isPlaying, isTimerActive, auraAnim]);
 
   const suggestedScenes = useMemo(() => {
     const targetCats =
       mode === 'pomodoro' ? ['focus', 'lofi'] : ['sleep', 'nature'];
-    return allPresets.filter((p) => targetCats.includes(p.category)).slice(0, 4);
+    return allPresets.filter((p) => targetCats.includes(p.category)).slice(0, 5);
   }, [allPresets, mode]);
 
   const applyPomoMinutes = (mins: number) => {
@@ -422,6 +439,14 @@ export function FocusScreen() {
     }
   };
 
+  const switchMode = (next: 'pomodoro' | 'sleep') => {
+    if (next === mode) return;
+    haptics.tick();
+    setIsDraggingDial(false);
+    setDraftMinutes(null);
+    setMode(next);
+  };
+
   const activeDraft = isDraggingDial && draftMinutes !== null ? draftMinutes : null;
 
   const dialProgress =
@@ -430,43 +455,56 @@ export function FocusScreen() {
         ? minutesToRatio(activeDraft, POMO_MIN, POMO_MAX)
         : minutesToRatio(activeDraft, SLEEP_MIN, SLEEP_MAX)
       : mode === 'pomodoro'
-      ? pomoProgress
-      : sleepProgress;
+        ? pomoProgress
+        : sleepProgress;
 
   const dialEyebrow =
-    activeDraft !== null ? 'SET' : isTimerActive ? 'LIVE' : null;
+    activeDraft !== null
+      ? 'ADJUST'
+      : isTimerActive
+        ? mode === 'pomodoro'
+          ? pomoPhase === 'work'
+            ? 'FOCUSING'
+            : 'ON BREAK'
+          : 'SLEEPING'
+        : 'READY';
 
   const dialTimeText =
     activeDraft !== null
       ? formatTime(activeDraft * 60)
       : mode === 'pomodoro'
-      ? formatTime(pomoSecondsLeft)
-      : sleepSecondsLeft !== null
-      ? formatTime(sleepSecondsLeft)
-      : formatTime(preferredSleepMin * 60);
+        ? formatTime(pomoSecondsLeft)
+        : sleepSecondsLeft !== null
+          ? formatTime(sleepSecondsLeft)
+          : formatTime(preferredSleepMin * 60);
 
   const dialSubText =
     activeDraft !== null
       ? mode === 'pomodoro'
-        ? `${activeDraft}m / ${Math.max(1, Math.round(activeDraft / 5))}m`
-        : `Until ${formatEndClock(activeDraft)}`
+        ? `${activeDraft}m focus · ${Math.max(1, Math.round(activeDraft / 5))}m break`
+        : `Stops at ${formatEndClock(activeDraft)}`
       : mode === 'pomodoro'
-      ? `${pomoPreset.workMin}m / ${pomoPreset.breakMin}m`
-      : sleepSecondsLeft !== null
-      ? `Until ${formatEndClock(Math.ceil(sleepSecondsLeft / 60))}`
-      : `Until ${formatEndClock(preferredSleepMin)}`;
+        ? pomoRunning
+          ? `Ends ${formatEndClock(Math.ceil(pomoSecondsLeft / 60))}`
+          : `${pomoPreset.workMin}m focus · ${pomoPreset.breakMin}m break`
+        : sleepSecondsLeft !== null
+          ? `Stops at ${formatEndClock(Math.ceil(sleepSecondsLeft / 60))}`
+          : `Stops at ${formatEndClock(preferredSleepMin)}`;
+
+  const cycleFilledCount = completedSessions % 4 === 0 && completedSessions > 0 ? 4 : completedSessions % 4;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      {/* Single Pulsing Top-Right Ambient Orb */}
       <Animated.View
         pointerEvents="none"
         style={[
-          styles.topAura,
+          styles.topRightOrb,
           {
             backgroundColor: stageAccent,
-            opacity: auraAnim.interpolate({ inputRange: [0, 1], outputRange: [0.09, 0.2] }),
+            opacity: auraAnim.interpolate({ inputRange: [0, 1], outputRange: [0.1, 0.22] }),
             transform: [
-              { scale: auraAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.15] }) },
+              { scale: auraAnim.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.14] }) },
             ],
           },
         ]}
@@ -477,19 +515,17 @@ export function FocusScreen() {
         showsVerticalScrollIndicator={false}
         scrollEnabled={!isDraggingDial}
       >
-        {/* Top Row: Clean Heading + Capsule Switcher */}
+        {/* Header Row: Title + Segmented Mode Capsule */}
         <View style={styles.topRow}>
-          <AppText variant="h1" color="#ffffff">
-            {mode === 'pomodoro' ? 'Focus' : 'Sleep'}
-          </AppText>
+          <View style={{ gap: 2 }}>
+            <AppText variant="h1" color="#ffffff">
+              {mode === 'pomodoro' ? 'Focus' : 'Sleep'}
+            </AppText>
+          </View>
 
           <View style={[styles.modeSwitch, { backgroundColor: theme.card }]}>
             <Pressable
-              onPress={() => {
-                setIsDraggingDial(false);
-                setDraftMinutes(null);
-                setMode('pomodoro');
-              }}
+              onPress={() => switchMode('pomodoro')}
               style={[
                 styles.modeBtn,
                 mode === 'pomodoro' && { backgroundColor: `${stageAccent}24` },
@@ -506,11 +542,7 @@ export function FocusScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => {
-                setIsDraggingDial(false);
-                setDraftMinutes(null);
-                setMode('sleep');
-              }}
+              onPress={() => switchMode('sleep')}
               style={[
                 styles.modeBtn,
                 mode === 'sleep' && { backgroundColor: `${dominantAccent}24` },
@@ -528,7 +560,7 @@ export function FocusScreen() {
           </View>
         </View>
 
-        {/* Radial Dial Stage Card */}
+        {/* Hero Dial Stage */}
         <View
           style={[
             styles.stageCard,
@@ -541,8 +573,9 @@ export function FocusScreen() {
             },
           ]}
         >
+          {/* Stage Top Meta: Phase Pill + Cycle Dots / Fade Info */}
           <View style={styles.stageTopMeta}>
-            <View style={[styles.phasePill, { backgroundColor: `${stageAccent}1E` }]}>
+            <View style={[styles.phasePill, { backgroundColor: `${stageAccent}1A` }]}>
               {mode === 'pomodoro' ? (
                 pomoPhase === 'work' ? (
                   <Timer size={11} color={stageAccent} />
@@ -560,22 +593,46 @@ export function FocusScreen() {
               >
                 {mode === 'pomodoro'
                   ? pomoPhase === 'work'
-                    ? 'FOCUS'
-                    : 'BREAK'
-                  : 'SLEEP'}
+                    ? 'DEEP WORK'
+                    : 'REST BREAK'
+                  : 'SLEEP TIMER'}
               </AppText>
             </View>
 
-            <AppText variant="caption" weight="semiBold" color="#71717a">
-              {mode === 'pomodoro'
-                ? `${completedSessions} done`
-                : `${prefs.fadeOutSec}s fade`}
-            </AppText>
+            {mode === 'pomodoro' ? (
+              <View style={styles.cycleCluster}>
+                <View style={styles.cycleDots}>
+                  {[0, 1, 2, 3].map((idx) => (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.cycleDot,
+                        {
+                          backgroundColor:
+                            idx < cycleFilledCount ? stageAccent : 'rgba(255,255,255,0.14)',
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+                <AppText variant="caption" weight="semiBold" color="#71717a" style={styles.microText}>
+                  {completedSessions} done
+                </AppText>
+              </View>
+            ) : (
+              <View style={styles.metaChip}>
+                <AppText variant="caption" weight="semiBold" color="#a1a1aa" style={styles.microText}>
+                  {prefs.fadeOutSec}s fade-out
+                </AppText>
+              </View>
+            )}
           </View>
 
+          {/* Interactive Rotary Dial */}
           <RadialTimerDial
             progress={dialProgress}
             accent={stageAccent}
+            innerBg={theme.bg}
             eyebrowText={dialEyebrow}
             timeText={dialTimeText}
             subText={dialSubText}
@@ -584,6 +641,7 @@ export function FocusScreen() {
             minMinutes={mode === 'pomodoro' ? POMO_MIN : SLEEP_MIN}
             maxMinutes={mode === 'pomodoro' ? POMO_MAX : SLEEP_MAX}
             onToggle={() => {
+              haptics.light();
               if (mode === 'pomodoro') {
                 togglePomo();
               } else if (sleepSecondsLeft !== null) {
@@ -597,10 +655,14 @@ export function FocusScreen() {
             onDragEnd={handleDialEnd}
           />
 
+          {/* Primary Transport Controls */}
           {mode === 'pomodoro' ? (
             <View style={styles.controlsRow}>
               <Pressable
-                onPress={resetPomo}
+                onPress={() => {
+                  haptics.tick();
+                  resetPomo();
+                }}
                 style={({ pressed }) => [
                   styles.circleStepBtn,
                   pressed && { transform: [{ scale: 0.93 }] },
@@ -611,11 +673,14 @@ export function FocusScreen() {
               </Pressable>
 
               <Pressable
-                onPress={togglePomo}
+                onPress={() => {
+                  haptics.light();
+                  togglePomo();
+                }}
                 style={({ pressed }) => [
                   styles.primaryStartBtn,
                   { backgroundColor: stageAccent },
-                  pressed && { transform: [{ scale: 0.95 }] },
+                  pressed && { transform: [{ scale: 0.96 }] },
                 ]}
               >
                 {pomoRunning ? (
@@ -629,12 +694,15 @@ export function FocusScreen() {
                   color="#0D0D0F"
                   style={styles.primaryStartText}
                 >
-                  {pomoRunning ? 'Pause' : 'Start'}
+                  {pomoRunning ? 'Pause' : 'Start Focus'}
                 </AppText>
               </Pressable>
 
               <Pressable
-                onPress={skipPomoPhase}
+                onPress={() => {
+                  haptics.tick();
+                  skipPomoPhase();
+                }}
                 style={({ pressed }) => [
                   styles.circleStepBtn,
                   pressed && { transform: [{ scale: 0.93 }] },
@@ -658,18 +726,30 @@ export function FocusScreen() {
               </Pressable>
 
               {sleepSecondsLeft !== null ? (
-                <Pressable onPress={cancelSleepTimer} style={styles.cancelSleepPill}>
+                <Pressable
+                  onPress={() => {
+                    haptics.light();
+                    cancelSleepTimer();
+                  }}
+                  style={({ pressed }) => [
+                    styles.cancelSleepPill,
+                    pressed && { transform: [{ scale: 0.96 }] },
+                  ]}
+                >
                   <AppText variant="body" weight="bold" color="#fda4af">
-                    Cancel
+                    Cancel Timer
                   </AppText>
                 </Pressable>
               ) : (
                 <Pressable
-                  onPress={() => applySleepMinutes(preferredSleepMin)}
+                  onPress={() => {
+                    haptics.light();
+                    applySleepMinutes(preferredSleepMin);
+                  }}
                   style={({ pressed }) => [
                     styles.primaryStartBtn,
                     { backgroundColor: dominantAccent },
-                    pressed && { transform: [{ scale: 0.95 }] },
+                    pressed && { transform: [{ scale: 0.96 }] },
                   ]}
                 >
                   <Moon size={16} color="#0D0D0F" />
@@ -697,236 +777,317 @@ export function FocusScreen() {
             </View>
           )}
 
-          {/* Linked Soundscape Strip */}
-          <View style={styles.linkedAudioStrip}>
-            <View style={styles.linkedLeft}>
-              <Headphones size={14} color={dominantAccent} />
-              <AppText
-                variant="caption"
-                weight="semiBold"
-                color="#e4e4e7"
-                style={styles.linkedLabel}
-                numberOfLines={1}
-              >
-                {activePreset
-                  ? activePreset.name
-                  : activeTracks.length > 0
-                  ? `${activeTracks.length} sounds`
-                  : 'No sounds'}
-              </AppText>
-            </View>
+          {!isTimerActive && !isDraggingDial && (
+            <AppText variant="caption" color="#52525b" style={styles.hintText}>
+              Drag dial ring to set minutes · Tap center to start
+            </AppText>
+          )}
+        </View>
 
-            <Pressable
-              onPress={togglePlay}
-              style={[
-                styles.audioPillBtn,
-                isPlaying && {
-                  backgroundColor: `${dominantAccent}22`,
-                  borderColor: `${dominantAccent}55`,
-                },
-              ]}
-            >
-              {isPlaying ? (
-                <Volume2 size={13} color={dominantAccent} />
-              ) : (
-                <VolumeX size={13} color="#71717a" />
-              )}
-              <AppText
-                variant="caption"
-                weight="bold"
-                color={isPlaying ? dominantAccent : '#71717a'}
-                style={styles.microText}
-              >
-                {isPlaying ? 'Playing' : 'Paused'}
-              </AppText>
-            </Pressable>
+        {/* Unified Timer Configuration Bento Card */}
+        <View style={styles.sectionWrap}>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            {mode === 'pomodoro' ? 'SESSION SETUP' : 'SLEEP SETUP'}
+          </AppText>
+
+          <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
+            {mode === 'pomodoro' ? (
+              <>
+                <View style={styles.fieldGroup}>
+                  <AppText variant="body" weight="bold" color="#f4f4f5">
+                    Focus Cadence
+                  </AppText>
+                  <View style={styles.segmentedRow}>
+                    {POMO_PRESETS.map((p) => {
+                      const selected = pomoPreset.id === p.id;
+                      return (
+                        <Pressable
+                          key={p.id}
+                          onPress={() => {
+                            haptics.tick();
+                            selectPomoPreset(p);
+                          }}
+                          style={({ pressed }) => [
+                            styles.cadenceTile,
+                            selected && {
+                              backgroundColor: `${stageAccent}1E`,
+                              borderColor: `${stageAccent}66`,
+                            },
+                            pressed && { transform: [{ scale: 0.97 }] },
+                          ]}
+                        >
+                          <AppText
+                            variant="numeric"
+                            color={selected ? '#ffffff' : '#e4e4e7'}
+                            style={{ fontSize: 15 }}
+                          >
+                            {p.workMin}/{p.breakMin}m
+                          </AppText>
+                          <AppText
+                            variant="caption"
+                            color={selected ? stageAccent : '#71717a'}
+                            style={{ fontSize: 10 }}
+                            numberOfLines={1}
+                          >
+                            {p.label.split(' ')[0]}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.fieldGroup}>
+                  <AppText variant="body" weight="bold" color="#f4f4f5">
+                    Break Audio
+                  </AppText>
+                  <View style={styles.segmentedRow}>
+                    {BREAK_OPTIONS.map((opt) => {
+                      const selected = prefs.breakBehavior === opt.id;
+                      return (
+                        <Pressable
+                          key={opt.id}
+                          onPress={() => {
+                            haptics.tick();
+                            updatePrefs({ breakBehavior: opt.id });
+                          }}
+                          style={[
+                            styles.segmentChip,
+                            selected && {
+                              backgroundColor: `${stageAccent}1E`,
+                              borderColor: `${stageAccent}66`,
+                            },
+                          ]}
+                        >
+                          <AppText
+                            variant="caption"
+                            weight="bold"
+                            color={selected ? '#ffffff' : '#a1a1aa'}
+                          >
+                            {opt.label}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.fieldGroup}>
+                  <AppText variant="body" weight="bold" color="#f4f4f5">
+                    Quick Duration
+                  </AppText>
+                  <View style={[styles.durationGrid, isWide && styles.durationGridWide]}>
+                    {SLEEP_DURATIONS.map((mins) => {
+                      const selected = preferredSleepMin === mins;
+                      return (
+                        <Pressable
+                          key={mins}
+                          onPress={() => {
+                            haptics.light();
+                            applySleepMinutes(mins);
+                          }}
+                          style={({ pressed }) => [
+                            styles.durationTile,
+                            selected && {
+                              backgroundColor: `${dominantAccent}1E`,
+                              borderColor: `${dominantAccent}66`,
+                            },
+                            pressed && { transform: [{ scale: 0.96 }] },
+                          ]}
+                        >
+                          <AppText
+                            variant="numeric"
+                            color={selected ? '#ffffff' : '#e4e4e7'}
+                            style={styles.durationMin}
+                          >
+                            {mins}m
+                          </AppText>
+                          <AppText
+                            variant="caption"
+                            color={selected ? dominantAccent : '#71717a'}
+                            style={{ fontSize: 10 }}
+                          >
+                            {formatEndClock(mins)}
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.divider} />
+
+                <View style={styles.fieldGroup}>
+                  <AppText variant="body" weight="bold" color="#f4f4f5">
+                    Fade-Out Duration
+                  </AppText>
+                  <View style={styles.segmentedRow}>
+                    {([5, 10, 30] as const).map((sec) => {
+                      const selected = prefs.fadeOutSec === sec;
+                      return (
+                        <Pressable
+                          key={sec}
+                          onPress={() => {
+                            haptics.tick();
+                            updatePrefs({ fadeOutSec: sec });
+                          }}
+                          style={[
+                            styles.segmentChip,
+                            selected && {
+                              backgroundColor: `${dominantAccent}1E`,
+                              borderColor: `${dominantAccent}66`,
+                            },
+                          ]}
+                        >
+                          <AppText
+                            variant="caption"
+                            weight="bold"
+                            color={selected ? '#ffffff' : '#a1a1aa'}
+                          >
+                            {sec}s
+                          </AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </>
+            )}
           </View>
         </View>
 
-        {/* Bento Configuration Cards */}
-        {mode === 'pomodoro' ? (
-          <View style={[styles.bentoRow, isWide && styles.bentoRowWide]}>
-            <View
-              style={[
-                styles.bentoCard,
-                isWide && styles.bentoHalf,
-                { backgroundColor: theme.card },
-              ]}
-            >
-              <AppText variant="eyebrow" color="#71717a">
-                CADENCE
-              </AppText>
-              <View style={styles.stackOptions}>
-                {POMO_PRESETS.map((p) => {
-                  const selected = pomoPreset.id === p.id;
-                  return (
-                    <Pressable
-                      key={p.id}
-                      onPress={() => selectPomoPreset(p)}
-                      style={[
-                        styles.optionTile,
-                        selected && {
-                          backgroundColor: `${stageAccent}1A`,
-                          borderColor: `${stageAccent}66`,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="body"
-                        weight="bold"
-                        color={selected ? '#ffffff' : '#e4e4e7'}
-                      >
-                        {p.label}
-                      </AppText>
-                      <AppText
-                        variant="caption"
-                        weight="semiBold"
-                        color="#71717a"
-                        style={styles.microText}
-                      >
-                        {p.workMin}/{p.breakMin}m
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
+        {/* Unified Soundscape & Paired Scenes Card */}
+        <View style={styles.sectionWrap}>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            SOUNDSCAPE
+          </AppText>
+
+          <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
+            <View style={styles.soundHeaderRow}>
+              <View style={[styles.iconBox, { backgroundColor: `${dominantAccent}1A` }]}>
+                <Headphones size={16} color={dominantAccent} />
               </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="body" weight="bold" color="#ffffff" numberOfLines={1}>
+                  {activePreset
+                    ? activePreset.name
+                    : activeTracks.length > 0
+                      ? `${activeTracks.length} Active ${activeTracks.length === 1 ? 'Layer' : 'Layers'}`
+                      : 'No Active Soundscape'}
+                </AppText>
+                <AppText variant="caption" color="#71717a" numberOfLines={1}>
+                  {activePreset ? activePreset.tag : 'Pick a paired scene below'}
+                </AppText>
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  haptics.light();
+                  togglePlay();
+                }}
+                style={({ pressed }) => [
+                  styles.audioPillBtn,
+                  isPlaying && {
+                    backgroundColor: `${dominantAccent}22`,
+                    borderColor: `${dominantAccent}66`,
+                  },
+                  pressed && { transform: [{ scale: 0.96 }] },
+                ]}
+              >
+                {isPlaying ? (
+                  <Volume2 size={14} color={dominantAccent} />
+                ) : (
+                  <VolumeX size={14} color="#71717a" />
+                )}
+                <AppText
+                  variant="caption"
+                  weight="bold"
+                  color={isPlaying ? dominantAccent : '#a1a1aa'}
+                  style={styles.microText}
+                >
+                  {isPlaying ? 'Playing' : 'Paused'}
+                </AppText>
+              </Pressable>
             </View>
 
-            <View
-              style={[
-                styles.bentoCard,
-                isWide && styles.bentoHalf,
-                { backgroundColor: theme.card },
-              ]}
+            <View style={styles.divider} />
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.sceneRail}
             >
-              <AppText variant="eyebrow" color="#71717a">
-                BREAK AUDIO
-              </AppText>
-              <View style={styles.fadeRow}>
-                {BREAK_OPTIONS.map((opt) => {
-                  const selected = prefs.breakBehavior === opt.id;
-                  return (
-                    <Pressable
-                      key={opt.id}
-                      onPress={() => updatePrefs({ breakBehavior: opt.id })}
-                      style={[
-                        styles.fadeTile,
-                        selected && {
-                          backgroundColor: `${stageAccent}1A`,
-                          borderColor: `${stageAccent}66`,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="caption"
-                        weight="bold"
-                        color={selected ? '#ffffff' : '#e4e4e7'}
-                      >
-                        {opt.label}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </View>
-        ) : (
-          <View style={styles.sleepModules}>
-            <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-              <AppText variant="eyebrow" color="#71717a">
-                PRESETS
-              </AppText>
-              <View style={styles.durationGrid}>
-                {SLEEP_DURATIONS.map((mins) => (
+              {suggestedScenes.map((preset) => {
+                const selected = activePreset?.id === preset.id;
+                return (
                   <Pressable
-                    key={mins}
-                    onPress={() => applySleepMinutes(mins)}
+                    key={preset.id}
+                    onPress={() => {
+                      haptics.light();
+                      applyMix(preset.mix);
+                    }}
                     style={({ pressed }) => [
-                      styles.durationTile,
-                      pressed && {
-                        borderColor: `${dominantAccent}66`,
-                        backgroundColor: `${dominantAccent}18`,
+                      styles.scenePill,
+                      {
+                        backgroundColor: selected
+                          ? `${stageAccent}1C`
+                          : 'rgba(255,255,255,0.03)',
+                        borderColor: selected
+                          ? `${stageAccent}66`
+                          : 'rgba(255,255,255,0.07)',
                       },
+                      pressed && { transform: [{ scale: 0.97 }] },
                     ]}
                   >
-                    <AppText
-                      variant="numeric"
-                      weight="extraBold"
-                      color="#ffffff"
-                      style={styles.durationMin}
-                    >
-                      {mins}m
-                    </AppText>
-                    <AppText
-                      variant="caption"
-                      weight="semiBold"
-                      color="#71717a"
-                      style={styles.microText}
-                    >
-                      {formatEndClock(mins)}
-                    </AppText>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
-              <AppText variant="eyebrow" color="#71717a">
-                FADE OUT
-              </AppText>
-              <View style={styles.fadeRow}>
-                {([5, 10, 30] as const).map((sec) => {
-                  const selected = prefs.fadeOutSec === sec;
-                  return (
-                    <Pressable
-                      key={sec}
-                      onPress={() => updatePrefs({ fadeOutSec: sec })}
-                      style={[
-                        styles.fadeTile,
-                        selected && {
-                          backgroundColor: `${dominantAccent}1A`,
-                          borderColor: `${dominantAccent}66`,
-                        },
-                      ]}
-                    >
+                    <Sparkles size={12} color={selected ? stageAccent : '#71717a'} />
+                    <View>
                       <AppText
-                        variant="body"
+                        variant="caption"
                         weight="bold"
                         color={selected ? '#ffffff' : '#e4e4e7'}
                       >
-                        {sec}s
+                        {preset.name}
                       </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                      <AppText
+                        variant="caption"
+                        color="#71717a"
+                        style={{ fontSize: 10 }}
+                      >
+                        {preset.tag}
+                      </AppText>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
-        )}
+        </View>
 
         {/* ASMR Pack Quick Layers */}
-        <View
-          style={[
-            styles.bentoCard,
-            {
-              backgroundColor: theme.card,
-              borderColor: isSupporter ? 'rgba(255,255,255,0.07)' : 'rgba(250,204,21,0.22)',
-            },
-          ]}
-        >
-          <View style={styles.asmrHeader}>
+        <View style={styles.sectionWrap}>
+          <View style={styles.asmrSectionHead}>
             <View style={styles.asmrHeaderLeft}>
               {isSupporter ? (
-                <Crown size={13} color="#FACC15" />
+                <Crown size={12} color="#FACC15" />
               ) : (
-                <Lock size={13} color="#FACC15" />
+                <Lock size={12} color="#FACC15" />
               )}
               <AppText variant="eyebrow" color={isSupporter ? '#71717a' : '#FACC15'}>
-                ASMR PACK
+                ASMR QUICK LAYERS
               </AppText>
             </View>
 
-            {!isSupporter && (
+            {isSupporter ? (
+              activeAsmrCount > 0 ? (
+                <AppText variant="caption" weight="bold" color={dominantAccent} style={styles.microText}>
+                  {activeAsmrCount} active
+                </AppText>
+              ) : null
+            ) : (
               <Pressable
                 onPress={() => {
                   haptics.light();
@@ -941,116 +1102,78 @@ export function FocusScreen() {
             )}
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.asmrRail}
+          <View
+            style={[
+              styles.bentoCard,
+              {
+                backgroundColor: theme.card,
+                borderColor: isSupporter ? 'rgba(255,255,255,0.07)' : 'rgba(250,204,21,0.22)',
+              },
+            ]}
           >
-            {asmrTracks.map((track) => {
-              const locked = !isSupporter;
-              const active = !locked && (mix[track.id] ?? 0) > 0.01;
-              return (
-                <Pressable
-                  key={track.id}
-                  onPress={() => {
-                    if (locked) {
-                      haptics.tick();
-                      navigation.navigate('Settings' as never);
-                      return;
-                    }
-                    haptics.light();
-                    setTrackVolume(track.id, active ? 0 : 0.55);
-                  }}
-                  style={({ pressed }) => [
-                    styles.asmrTile,
-                    {
-                      backgroundColor: active
-                        ? `${track.accent}1C`
-                        : 'rgba(255,255,255,0.04)',
-                      borderColor: active
-                        ? `${track.accent}66`
-                        : locked
-                        ? 'rgba(250,204,21,0.16)'
-                        : 'rgba(255,255,255,0.07)',
-                      opacity: locked ? 0.72 : 1,
-                    },
-                    pressed && { transform: [{ scale: 0.97 }] },
-                  ]}
-                >
-                  <View style={styles.asmrTileTop}>
-                    {renderTrackIcon(track.id, active ? track.accent : '#a1a1aa', 16)}
-                    {locked ? (
-                      <Lock size={12} color="#FACC15" />
-                    ) : (
-                      <AppText
-                        variant="eyebrow"
-                        color={active ? track.accent : '#52525b'}
-                        style={{ fontSize: 9 }}
-                      >
-                        {active ? 'ON' : 'OFF'}
-                      </AppText>
-                    )}
-                  </View>
-                  <AppText
-                    variant="caption"
-                    weight="bold"
-                    color={active ? '#ffffff' : '#d4d4d8'}
-                    numberOfLines={1}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.asmrRail}
+            >
+              {asmrTracks.map((track) => {
+                const locked = !isSupporter;
+                const active = !locked && (mix[track.id] ?? 0) > 0.01;
+                return (
+                  <Pressable
+                    key={track.id}
+                    onPress={() => {
+                      if (locked) {
+                        haptics.tick();
+                        navigation.navigate('Settings' as never);
+                        return;
+                      }
+                      haptics.light();
+                      setTrackVolume(track.id, active ? 0 : 0.55);
+                    }}
+                    style={({ pressed }) => [
+                      styles.asmrTile,
+                      {
+                        backgroundColor: active
+                          ? `${track.accent}1C`
+                          : 'rgba(255,255,255,0.03)',
+                        borderColor: active
+                          ? `${track.accent}66`
+                          : locked
+                            ? 'rgba(250,204,21,0.16)'
+                            : 'rgba(255,255,255,0.07)',
+                        opacity: locked ? 0.72 : 1,
+                      },
+                      pressed && { transform: [{ scale: 0.97 }] },
+                    ]}
                   >
-                    {track.name}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* Recommended Scenes Rail */}
-        <View style={styles.pairingSection}>
-          <AppText variant="eyebrow" color="#71717a">
-            SCENES
-          </AppText>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.sceneRail}
-          >
-            {suggestedScenes.map((preset) => {
-              const selected = activePreset?.id === preset.id;
-              return (
-                <Pressable
-                  key={preset.id}
-                  onPress={() => applyMix(preset.mix)}
-                  style={[
-                    styles.scenePill,
-                    {
-                      backgroundColor: selected ? `${stageAccent}1A` : theme.card,
-                      borderColor: selected ? `${stageAccent}66` : 'rgba(255,255,255,0.07)',
-                    },
-                  ]}
-                >
-                  <Sparkles size={12} color={selected ? stageAccent : '#71717a'} />
-                  <View>
-                    <AppText
-                      variant="body"
-                      weight="bold"
-                      color={selected ? '#ffffff' : '#e4e4e7'}
-                    >
-                      {preset.name}
-                    </AppText>
+                    <View style={styles.asmrTileTop}>
+                      {renderTrackIcon(track.id, active ? track.accent : '#a1a1aa', 15)}
+                      {locked ? (
+                        <Lock size={11} color="#FACC15" />
+                      ) : (
+                        <AppText
+                          variant="eyebrow"
+                          color={active ? track.accent : '#52525b'}
+                          style={{ fontSize: 9 }}
+                        >
+                          {active ? 'ON' : 'OFF'}
+                        </AppText>
+                      )}
+                    </View>
                     <AppText
                       variant="caption"
-                      weight="medium"
-                      color="#71717a"
-                      style={styles.microText}
+                      weight="bold"
+                      color={active ? '#ffffff' : '#d4d4d8'}
+                      numberOfLines={1}
                     >
-                      {preset.tag}
+                      {track.name}
                     </AppText>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -1059,20 +1182,20 @@ export function FocusScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, overflow: 'hidden' },
-  topAura: {
+  topRightOrb: {
     position: 'absolute',
-    top: -150,
-    alignSelf: 'center',
-    width: 420,
-    height: 420,
-    borderRadius: 210,
+    top: -120,
+    right: -110,
+    width: 380,
+    height: 380,
+    borderRadius: 190,
     ...(Platform.OS === 'web' ? ({ filter: 'blur(110px)' } as object) : {}),
   },
   content: {
     paddingHorizontal: 20,
     paddingTop: 14,
-    paddingBottom: 190,
-    gap: 16,
+    paddingBottom: 195,
+    gap: 18,
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
@@ -1098,17 +1221,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: 99,
   },
 
-  // Stage Card & Radial Dial
+  // Hero Stage Card & Studio Dial
   stageCard: {
     borderRadius: 28,
     padding: 20,
     borderWidth: 1,
-    gap: 16,
+    gap: 14,
     alignItems: 'center',
   },
   stageTopMeta: {
@@ -1129,23 +1252,42 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 1,
   },
+  cycleCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cycleDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  cycleDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  metaChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
 
   dialWrap: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 4,
+    marginVertical: 2,
   },
   dialTick: {
     position: 'absolute',
-    width: 3,
-    height: 12,
     borderRadius: 2,
   },
   dialKnobOuter: {
     position: 'absolute',
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1,
@@ -1157,10 +1299,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   dialInnerOrb: {
-    width: 174,
-    height: 174,
-    borderRadius: 87,
-    backgroundColor: '#1E1E22',
+    width: 176,
+    height: 176,
+    borderRadius: 88,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1171,6 +1312,23 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 18,
     elevation: 10,
+  },
+  dialInnerHalo: {
+    position: 'absolute',
+    inset: 6,
+    borderRadius: 82,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.04)',
+  },
+  dialEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  livePulseDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   dialModeCap: {
     fontSize: 9,
@@ -1191,7 +1349,7 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.09)',
     alignItems: 'center',
@@ -1202,7 +1360,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 26,
+    paddingHorizontal: 28,
     height: 46,
     borderRadius: 99,
   },
@@ -1210,7 +1368,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   cancelSleepPill: {
-    paddingHorizontal: 24,
+    paddingHorizontal: 26,
     height: 46,
     borderRadius: 99,
     alignItems: 'center',
@@ -1219,89 +1377,125 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(244,63,94,0.35)',
   },
-
-  linkedAudioStrip: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.07)',
-  },
-  linkedLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  linkedLabel: { flex: 1 },
-  audioPillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+  hintText: {
+    fontSize: 11,
+    marginTop: -2,
   },
 
-  // Bento Cards
-  bentoRow: { gap: 12 },
-  bentoRowWide: { flexDirection: 'row' },
+  // Bento Sections (Matches SettingsScreen Rhythm)
+  sectionWrap: {
+    gap: 9,
+  },
+  sectionLabel: {
+    paddingHorizontal: 4,
+  },
   bentoCard: {
     borderRadius: 24,
     padding: 16,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
-    gap: 12,
+    gap: 14,
   },
-  bentoHalf: { flex: 1 },
-  stackOptions: { gap: 8 },
-  optionTile: {
+  divider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+  },
+  fieldGroup: {
+    gap: 10,
+  },
+  segmentedRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
+    gap: 8,
   },
-
-  sleepModules: { gap: 12 },
-  durationGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  durationTile: {
-    flexGrow: 1,
-    minWidth: 96,
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-    gap: 3,
-  },
-  durationMin: {
-    fontSize: 17,
-  },
-  fadeRow: { flexDirection: 'row', gap: 8 },
-  fadeTile: {
+  cadenceTile: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 6,
     borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    gap: 2,
+  },
+  segmentChip: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
   },
 
-  // ASMR Pack Bento Card
-  asmrHeader: {
+  durationGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  durationGridWide: {
+    flexWrap: 'nowrap',
+  },
+  durationTile: {
+    flexGrow: 1,
+    minWidth: 86,
+    alignItems: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 8,
+    borderRadius: 15,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    gap: 2,
+  },
+  durationMin: {
+    fontSize: 15,
+  },
+
+  // Soundscape Card
+  soundHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  iconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audioPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  sceneRail: {
+    gap: 8,
+    paddingRight: 4,
+  },
+  scenePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 15,
+    borderWidth: 1,
+  },
+
+  // ASMR Quick Layers
+  asmrSectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    paddingHorizontal: 4,
   },
   asmrHeaderLeft: {
     flexDirection: 'row',
@@ -1319,9 +1513,9 @@ const styles = StyleSheet.create({
     paddingRight: 4,
   },
   asmrTile: {
-    width: 132,
+    width: 126,
     borderRadius: 16,
-    padding: 12,
+    padding: 11,
     borderWidth: 1,
     gap: 8,
   },
@@ -1329,17 +1523,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-
-  pairingSection: { gap: 10 },
-  sceneRail: { gap: 8, paddingRight: 6 },
-  scenePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 16,
-    borderWidth: 1,
   },
 });

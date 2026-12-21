@@ -32,17 +32,17 @@ import {
   renderTrackIcon,
   THEMES,
   type AodConfig,
-  type AodStyleId,
   type AodStylePreset,
   type ThemePalette,
 } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
 import { resolveAodFontStyle } from '../components/AodClockFace';
+import { StyleMiniSpecimen } from '../components/AodSpecimens';
 import { EqualizerBars, TactileFader } from '../components/TactileFader';
 import { AppText } from '../components/AppText';
 import { haptics } from '../utils/haptics';
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 5;
 const CARD_HEIGHT = 148;
 const CARD_GAP = 12;
 
@@ -109,99 +109,6 @@ Nebula is provided "as is" without warranties of any kind. We are not liable for
 
 4. Open & Personal Use
 Custom soundscape presets you export as JSON belong to you and may be backed up or shared freely.`;
-
-/** Visual specimen for each of the 4 free default AOD clock faces */
-function FreeAodSpecimen({
-  styleId,
-  accent,
-  active,
-}: {
-  styleId: AodStyleId;
-  accent: string;
-  active: boolean;
-}) {
-  const digitColor = active ? '#ffffff' : '#d4d4d8';
-
-  switch (styleId) {
-    case 'minimal':
-      return (
-        <View style={styles.specCenter}>
-          <AppText
-            variant="h2"
-            color={digitColor}
-            style={[resolveAodFontStyle('sans'), { fontSize: 23, letterSpacing: -1 }]}
-          >
-            09:41
-          </AppText>
-          <View style={styles.specHairlineTrack}>
-            <View style={[styles.specHairlineFill, { backgroundColor: accent }]} />
-          </View>
-        </View>
-      );
-
-    case 'stacked':
-      return (
-        <View style={styles.specStackedRow}>
-          <View style={[styles.specRail, { backgroundColor: accent }]} />
-          <View style={{ alignItems: 'center' }}>
-            <AppText
-              variant="body"
-              color={digitColor}
-              style={[
-                resolveAodFontStyle('condensed'),
-                { fontSize: 17, lineHeight: 17, letterSpacing: -0.6 },
-              ]}
-            >
-              09
-            </AppText>
-            <AppText
-              variant="body"
-              color={accent}
-              style={[
-                resolveAodFontStyle('condensed'),
-                { fontSize: 17, lineHeight: 17, letterSpacing: -0.6 },
-              ]}
-            >
-              41
-            </AppText>
-          </View>
-        </View>
-      );
-
-    case 'retro_mono':
-      return (
-        <View style={styles.specInline}>
-          <AppText
-            variant="h3"
-            color={digitColor}
-            style={[resolveAodFontStyle('mono'), { fontSize: 20, letterSpacing: -0.5 }]}
-          >
-            09:41
-          </AppText>
-          <View style={[styles.specCursor, { backgroundColor: accent }]} />
-        </View>
-      );
-
-    case 'classic_serif':
-    default:
-      return (
-        <View style={styles.specCenter}>
-          <AppText
-            variant="h2"
-            color={digitColor}
-            style={[resolveAodFontStyle('serif'), { fontSize: 23, letterSpacing: -0.4 }]}
-          >
-            09
-            <AppText variant="h2" color={accent} style={resolveAodFontStyle('serif')}>
-              :
-            </AppText>
-            41
-          </AppText>
-          <View style={styles.specSerifRule} />
-        </View>
-      );
-  }
-}
 
 /** 1:1 non-interactive clone of MixerScreen's BentoSoundTile */
 function MockBentoSoundTile({
@@ -368,7 +275,6 @@ function EffectsSquircleMockup({
         ]}
       >
         <View style={styles.slantBoard}>
-          {/* Left column: endless DOWN */}
           <Animated.View
             style={[
               styles.slantCol,
@@ -391,7 +297,6 @@ function EffectsSquircleMockup({
             ))}
           </Animated.View>
 
-          {/* Right column: endless UP */}
           <Animated.View
             style={[
               styles.slantCol,
@@ -437,7 +342,38 @@ export function OnboardingScreen() {
   const innerWidth = Math.min(width, 560) - 48;
   const bentoTileWidth = Math.max(142, Math.floor((innerWidth - CARD_GAP) / 2));
 
-  // Sync with actual Android notification permission on mount & when returning from Settings
+  const featureLines = useMemo(() => {
+    const ambient = TRACKS.filter((t) => t.category === 'ambient').length;
+    const asmr = TRACKS.filter((t) => t.category === 'asmr').length;
+    return [
+      {
+        num: '01',
+        title: `${TRACKS.length} Gapless Layers + Custom Uploads`,
+        sub: `${ambient} ambient & ${asmr} stereo ASMR sounds with 5s previews, Favorites, and your own offline audio files.`,
+      },
+      {
+        num: '02',
+        title: 'Tactile Mixing & Breathe Mode',
+        sub: 'Drag cards to scrub volume, long-press to Solo, switch to Pillar faders, or enable organic wave drift.',
+      },
+      {
+        num: '03',
+        title: 'Rotary Focus & Sleep Dials',
+        sub: 'Pomodoro cycles with automatic break ducking, plus gentle 5s–30s sleep fade-outs.',
+      },
+      {
+        num: '04',
+        title: `${AOD_STYLES.length} OLED Always-On Clocks`,
+        sub: 'Dimmed portrait & landscape bedside clocks with pixel-shift protection and charge auto-launch.',
+      },
+      {
+        num: '05',
+        title: 'Private Insights & 100% Offline',
+        sub: `Local streaks, 7-day listening & sleep charts, ${Object.keys(THEMES).length} themes, JSON backups, and lock-screen controls. Zero ads.`,
+      },
+    ];
+  }, []);
+
   useEffect(() => {
     if (Platform.OS !== 'android') return;
 
@@ -555,7 +491,7 @@ export function OnboardingScreen() {
     await updatePrefs({ hasOnboarded: true });
   };
 
-  const activeAccent = step === 1 ? dominantAccent : theme.accent;
+  const activeAccent = step === 2 ? dominantAccent : theme.accent;
   const canContinue = step < TOTAL_STEPS - 1 ? true : acceptedLegal;
 
   const standardThemes = useMemo(
@@ -563,9 +499,9 @@ export function OnboardingScreen() {
     []
   );
 
-  // Strictly the 4 free default AOD styles (no premium/supporter styles)
+  // Curated 6 free default AOD styles for snappy onboarding (all 15 free styles available in Zen Mode)
   const freeAodStyles = useMemo<AodStylePreset[]>(
-    () => AOD_STYLES.filter((s) => !s.supporterOnly),
+    () => AOD_STYLES.filter((s) => !s.supporterOnly).slice(0, 6),
     []
   );
 
@@ -578,7 +514,6 @@ export function OnboardingScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
-      {/* Ambient Atmospheric Glow */}
       <Animated.View
         pointerEvents="none"
         style={[
@@ -601,7 +536,7 @@ export function OnboardingScreen() {
         ]}
       />
 
-      {/* Minimal 4-Segment Progress Bars */}
+      {/* Minimal 5-Segment Progress Bars */}
       <View style={styles.topBar}>
         <View style={styles.progressTrackRow}>
           {Array.from({ length: TOTAL_STEPS }).map((_, idx) => {
@@ -625,7 +560,7 @@ export function OnboardingScreen() {
         </View>
       </View>
 
-      {/* STEP 0: Text on top + Squircle-clipped endless slanted Mixer cards on bottom */}
+      {/* STEP 0: Intro */}
       {step === 0 ? (
         <View style={styles.stepZeroLayout}>
           <Animated.View
@@ -671,8 +606,47 @@ export function OnboardingScreen() {
               },
             ]}
           >
-            {/* STEP 1: TUNE YOUR SPACE */}
+            {/* STEP 1: MINIMAL EDITORIAL FEATURE OVERVIEW */}
             {step === 1 && (
+              <View style={styles.sectionStack}>
+                <View style={styles.editorialHeader}>
+                  <AppText variant="eyebrow" color={activeAccent} style={styles.introEyebrow}>
+                    WHAT&apos;S INSIDE
+                  </AppText>
+                  <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
+                    Your pocket{'\n'}sound studio.
+                  </AppText>
+                </View>
+
+                <View style={styles.editorialList}>
+                  {featureLines.map((item, idx) => (
+                    <View key={item.num}>
+                      <View style={styles.editorialRow}>
+                        <AppText
+                          variant="numeric"
+                          color={activeAccent}
+                          style={styles.editorialNum}
+                        >
+                          {item.num}
+                        </AppText>
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <AppText variant="body" weight="bold" color="#ffffff" style={styles.editorialTitle}>
+                            {item.title}
+                          </AppText>
+                          <AppText variant="caption" color="#a1a1aa" style={styles.editorialSub}>
+                            {item.sub}
+                          </AppText>
+                        </View>
+                      </View>
+                      {idx < featureLines.length - 1 && <View style={styles.editorialDivider} />}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* STEP 2: TUNE YOUR SPACE */}
+            {step === 2 && (
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
@@ -792,20 +766,19 @@ export function OnboardingScreen() {
               </View>
             )}
 
-            {/* STEP 2: ALWAYS-ON DISPLAY (4 FREE DEFAULT OPTIONS) */}
-            {step === 2 && (
+            {/* STEP 3: ALWAYS-ON DISPLAY (FREE DEFAULT OPTIONS) */}
+            {step === 3 && (
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
                     Set your bedside clock.
                   </AppText>
                   <AppText variant="body" color="#a1a1aa">
-                    Choose your dimmed OLED Always-On Display style. You can tweak it anytime in
-                    Zen Mode.
+                    Pick a dimmed OLED Always-On Display style. Explore all 15 free faces anytime
+                    in Zen Mode.
                   </AppText>
                 </View>
 
-                {/* 4 Free Default AOD Faces */}
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
                     CLOCK STYLE
@@ -831,7 +804,7 @@ export function OnboardingScreen() {
                           ]}
                         >
                           <View style={styles.specStage}>
-                            <FreeAodSpecimen
+                            <StyleMiniSpecimen
                               styleId={preset.id}
                               accent={activeAccent}
                               active={selected}
@@ -862,7 +835,6 @@ export function OnboardingScreen() {
                   </View>
                 </View>
 
-                {/* Clock Font */}
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
                     CLOCK FONT
@@ -911,7 +883,6 @@ export function OnboardingScreen() {
                   </View>
                 </View>
 
-                {/* Brightness */}
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
                     BRIGHTNESS
@@ -947,7 +918,6 @@ export function OnboardingScreen() {
                   </View>
                 </View>
 
-                {/* Quick AOD Format Toggles */}
                 <View style={[styles.setupCard, { backgroundColor: theme.card }]}>
                   <Pressable
                     onPress={() => patchAod({ use24Hour: !aod.use24Hour })}
@@ -1028,8 +998,8 @@ export function OnboardingScreen() {
               </View>
             )}
 
-            {/* STEP 3: PLAYBACK & PRIVACY/TERMS */}
-            {step === 3 && (
+            {/* STEP 4: PLAYBACK & PRIVACY/TERMS */}
+            {step === 4 && (
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
@@ -1298,8 +1268,6 @@ const styles = StyleSheet.create({
     height: 4,
     borderRadius: 99,
   },
-
-  // Step 0 Layout: Copy Top + Squircle-Clipped Endless Slanted Mixer Cards Bottom
   stepZeroLayout: {
     flex: 1,
     width: '100%',
@@ -1324,8 +1292,6 @@ const styles = StyleSheet.create({
   introSub: {
     lineHeight: 21,
   },
-
-  // Squircle Frame + Endless Slanted Marquee
   squircleOuter: {
     flex: 1,
     width: '100%',
@@ -1356,8 +1322,6 @@ const styles = StyleSheet.create({
   slantCol: {
     alignItems: 'center',
   },
-
-  // 1:1 MixerScreen BentoSoundTile Styles
   bentoCard: {
     borderRadius: 24,
     padding: 15,
@@ -1422,8 +1386,6 @@ const styles = StyleSheet.create({
   bentoPct: {
     fontSize: 13,
   },
-
-  // Steps 1, 2 & 3
   scrollContent: {
     flexGrow: 1,
     paddingHorizontal: 24,
@@ -1446,7 +1408,34 @@ const styles = StyleSheet.create({
   },
   stepTitle: {
     fontSize: 32,
+    lineHeight: 36,
     letterSpacing: -1,
+  },
+  editorialList: {
+    marginTop: 4,
+  },
+  editorialRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    paddingVertical: 13,
+  },
+  editorialNum: {
+    fontSize: 12,
+    opacity: 0.9,
+    marginTop: 2,
+    width: 22,
+  },
+  editorialTitle: {
+    fontSize: 15,
+    letterSpacing: -0.2,
+  },
+  editorialSub: {
+    lineHeight: 18,
+  },
+  editorialDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.07)',
   },
   block: {
     gap: 10,
@@ -1499,8 +1488,6 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 99,
   },
-
-  // Step 2: Free AOD Options
   aodGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1533,46 +1520,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  specCenter: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  specInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  specHairlineTrack: {
-    width: 36,
-    height: 2,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    overflow: 'hidden',
-  },
-  specHairlineFill: {
-    width: '65%',
-    height: '100%',
-  },
-  specStackedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  specRail: {
-    width: 2.5,
-    height: 30,
-    borderRadius: 99,
-  },
-  specCursor: {
-    width: 3.5,
-    height: 16,
-    borderRadius: 1,
-  },
-  specSerifRule: {
-    width: 28,
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-  },
   aodPillRow: {
     flexDirection: 'row',
     gap: 8,
@@ -1592,7 +1539,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1.25,
   },
-
   setupCard: {
     borderRadius: 24,
     paddingHorizontal: 18,
@@ -1662,8 +1608,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  // Footer
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1696,8 +1640,6 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontSize: 15,
   },
-
-  // Legal Modal
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',

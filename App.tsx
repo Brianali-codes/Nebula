@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBar, View } from 'react-native';
 import { DarkTheme, NavigationContainer } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import {
+  createBottomTabNavigator,
+  type BottomTabBarProps,
+} from '@react-navigation/bottom-tabs';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import {
@@ -26,27 +29,36 @@ import { OnboardingScreen } from './src/screens/OnboardingScreen';
 SplashScreen.preventAutoHideAsync();
 
 const Tab = createBottomTabNavigator();
+const TAB_SCREEN_OPTIONS = { headerShown: false, freezeOnBlur: true };
 
 function RootNavigator() {
   const { theme, prefs, isHydrated } = useMixer();
   const [splashDone, setSplashDone] = useState(false);
 
-  const navTheme = {
-    ...DarkTheme,
-    colors: {
-      ...DarkTheme.colors,
-      background: theme.bg,
-      card: theme.card,
-      primary: theme.accent,
-      border: 'rgba(255,255,255,0.08)',
-    },
-    fonts: {
-      regular: { fontFamily: FONTS.regular, fontWeight: '400' as const },
-      medium: { fontFamily: FONTS.medium, fontWeight: '500' as const },
-      bold: { fontFamily: FONTS.bold, fontWeight: '700' as const },
-      heavy: { fontFamily: FONTS.extraBold, fontWeight: '800' as const },
-    },
-  };
+  const navTheme = useMemo(
+    () => ({
+      ...DarkTheme,
+      colors: {
+        ...DarkTheme.colors,
+        background: theme.bg,
+        card: theme.card,
+        primary: theme.accent,
+        border: 'rgba(255,255,255,0.08)',
+      },
+      fonts: {
+        regular: { fontFamily: FONTS.regular, fontWeight: '400' as const },
+        medium: { fontFamily: FONTS.medium, fontWeight: '500' as const },
+        bold: { fontFamily: FONTS.bold, fontWeight: '700' as const },
+        heavy: { fontFamily: FONTS.extraBold, fontWeight: '800' as const },
+      },
+    }),
+    [theme.bg, theme.card, theme.accent]
+  );
+
+  const renderTabBar = useCallback(
+    (props: BottomTabBarProps) => <BottomDockTabs {...props} />,
+    []
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -58,8 +70,8 @@ function RootNavigator() {
         ) : (
           <NavigationContainer theme={navTheme}>
             <Tab.Navigator
-              screenOptions={{ headerShown: false }}
-              tabBar={(props) => <BottomDockTabs {...props} />}
+              screenOptions={TAB_SCREEN_OPTIONS}
+              tabBar={renderTabBar}
             >
               <Tab.Screen name="Mixer" component={MixerScreen} />
               <Tab.Screen name="Scenes" component={ScenesScreen} />

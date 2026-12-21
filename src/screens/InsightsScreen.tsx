@@ -1,6 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
+  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -8,6 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Clock,
@@ -33,17 +36,67 @@ const SLEEP_RATINGS: { value: 1 | 2 | 3 | 4 | 5; label: string }[] = [
   { value: 5, label: 'Deep' },
 ];
 
-function getShortDayLabel(dateStr: string): string {
+function parseLocalDate(dateStr: string): Date {
   const [y, m, d] = dateStr.split('-').map(Number);
-  const date = new Date(y, (m || 1) - 1, d || 1);
-  return date.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function getShortDayLetter(dateStr: string): string {
+  return parseLocalDate(dateStr).toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1);
+}
+
+function getReadableDay(dateStr: string, isToday: boolean): string {
+  if (isToday) return 'Today';
+  return parseLocalDate(dateStr).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 export function InsightsScreen() {
+  const isFocused = useIsFocused();
   const { width } = useWindowDimensions();
   const isWide = width >= 660;
 
-  const { insights, logSleepQuality, resetInsights, theme, dominantAccent } = useMixer();
+  const {
+    isPlaying,
+    insights,
+    logSleepQuality,
+    resetInsights,
+    theme,
+    dominantAccent,
+  } = useMixer();
+
+  const [chartTab, setChartTab] = useState<'listening' | 'sleep'>('listening');
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(
+    Math.max(0, insights.last7Days.length - 1)
+  );
+
+  // Signature top-right pulsing orb (paused when tab is unfocused)
+  const orbPulseAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!isFocused) return;
+    const useNative = Platform.OS !== 'web';
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(orbPulseAnim, {
+          toValue: 1,
+          duration: isPlaying ? 3000 : 4200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+        Animated.timing(orbPulseAnim, {
+          toValue: 0,
+          duration: isPlaying ? 3000 : 4200,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: useNative,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isFocused, isPlaying, orbPulseAnim]);
 
   const topTrack = useMemo(
     () => TRACKS.find((t) => t.id === insights.topTrackId) ?? null,
@@ -55,14 +108,38 @@ export function InsightsScreen() {
     return Math.max(15, ...mins);
   }, [insights.last7Days]);
 
+  const weekSummary = useMemo(() => {
+    let totalMin = 0;
+    let activeDays = 0;
+    for (const d of insights.last7Days) {
+      const m = Math.round(d.listenedSec / 60);
+      totalMin += m;
+      if (d.listenedSec >= 60 || d.focusSessions > 0 || d.sleepSessions > 0) {
+        activeDays += 1;
+      }
+    }
+    return { totalMin, activeDays };
+  }, [insights.last7Days]);
+
+  const safeIdx = Math.min(
+    Math.max(0, selectedDayIdx),
+    Math.max(0, insights.last7Days.length - 1)
+  );
+  const selectedDay = insights.last7Days[safeIdx] ?? null;
+  const selectedIsToday = safeIdx === insights.last7Days.length - 1;
+
   const handleRateSleep = (rating: 1 | 2 | 3 | 4 | 5) => {
     haptics.light();
     logSleepQuality(rating);
   };
 
   const handleReset = () => {
-    if (Platform.OS === 'web') {
+    const run = () => {
+      haptics.medium();
       resetInsights();
+    };
+    if (Platform.OS === 'web') {
+      run();
       return;
     }
     Alert.alert(
@@ -70,39 +147,62 @@ export function InsightsScreen() {
       'This will clear your streak, listening history, and sleep ratings.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Reset', style: 'destructive', onPress: () => resetInsights() },
+        { text: 'Reset', style: 'destructive', onPress: run },
       ]
     );
   };
 
+  const chartAccent = chartTab === 'listening' ? dominantAccent : '#a78bfa';
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
+      {/* Single Pulsing Top-Right Ambient Orb */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.topRightOrb,
+          {
+            backgroundColor: dominantAccent,
+            opacity: orbPulseAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.1, 0.22],
+            }),
+            transform: [
+              {
+                scale: orbPulseAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.94, 1.14],
+                }),
+              },
+            ],
+          },
+        ]}
+      />
+
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View style={styles.headerRow}>
-          <View>
-            <AppText variant="h1" color="#ffffff">
-              Insights
-            </AppText>
-          </View>
+          <AppText variant="h1" color="#ffffff">
+            Insights
+          </AppText>
 
           <View
             style={[
               styles.bestBadge,
               {
-                backgroundColor: `${dominantAccent}1A`,
+                backgroundColor: `${dominantAccent}18`,
                 borderColor: `${dominantAccent}44`,
               },
             ]}
           >
             <Trophy size={13} color={dominantAccent} />
             <AppText variant="caption" weight="bold" color={dominantAccent}>
-              Best: {insights.bestStreak}d
+              Best {insights.bestStreak}d
             </AppText>
           </View>
         </View>
 
-        {/* Hero Streak Card */}
+        {/* Hero Streak & Weekly Cadence Card */}
         <View
           style={[
             styles.heroCard,
@@ -115,11 +215,19 @@ export function InsightsScreen() {
         >
           <View style={styles.streakTop}>
             <View style={styles.streakLeft}>
-              <View style={[styles.flameCircle, { backgroundColor: `${dominantAccent}22` }]}>
-                <Flame size={24} color={dominantAccent} fill={`${dominantAccent}55`} />
+              <View
+                style={[
+                  styles.flameCircle,
+                  {
+                    backgroundColor: `${dominantAccent}1E`,
+                    borderColor: `${dominantAccent}44`,
+                  },
+                ]}
+              >
+                <Flame size={22} color={dominantAccent} fill={`${dominantAccent}55`} />
               </View>
-              <View>
-                <AppText variant="eyebrow" color="#71717a">
+              <View style={{ gap: 1 }}>
+                <AppText variant="eyebrow" color="#71717a" style={styles.eyebrowSmall}>
                   CURRENT STREAK
                 </AppText>
                 <View style={styles.streakNumRow}>
@@ -133,226 +241,388 @@ export function InsightsScreen() {
               </View>
             </View>
 
-            <View style={styles.todayPill}>
-              <AppText variant="caption" weight="bold" color="#e4e4e7">
-                {insights.todayMinutes}m today
+            <View style={styles.todayCluster}>
+              <View style={styles.todayPill}>
+                <AppText variant="numeric" color="#ffffff" style={styles.microText}>
+                  {insights.todayMinutes}m
+                </AppText>
+                <AppText variant="caption" color="#a1a1aa" style={styles.microText}>
+                  today
+                </AppText>
+              </View>
+              <AppText variant="caption" color="#71717a" style={styles.microText}>
+                {weekSummary.activeDays}/7 active
               </AppText>
             </View>
           </View>
 
-          {/* 7-Day Activity Dots */}
+          {/* 7-Day Activity Strip */}
           <View style={styles.weekStrip}>
             {insights.last7Days.map((day, idx) => {
               const active =
                 day.listenedSec >= 60 || day.focusSessions > 0 || day.sleepSessions > 0;
               const isToday = idx === insights.last7Days.length - 1;
               return (
-                <View key={day.date} style={styles.weekDayCol}>
+                <Pressable
+                  key={day.date}
+                  onPress={() => {
+                    haptics.tick();
+                    setSelectedDayIdx(idx);
+                  }}
+                  style={styles.weekDayCol}
+                >
                   <View
                     style={[
-                      styles.weekDot,
-                      active
-                        ? { backgroundColor: dominantAccent }
-                        : { backgroundColor: 'rgba(255,255,255,0.08)' },
-                      isToday && { borderWidth: 1.5, borderColor: '#ffffff' },
+                      styles.weekDotOuter,
+                      isToday && { borderColor: `${dominantAccent}88` },
                     ]}
-                  />
+                  >
+                    <View
+                      style={[
+                        styles.weekDot,
+                        active
+                          ? { backgroundColor: dominantAccent }
+                          : { backgroundColor: 'rgba(255,255,255,0.09)' },
+                      ]}
+                    />
+                  </View>
                   <AppText
                     variant="caption"
                     weight={isToday ? 'bold' : 'medium'}
                     color={isToday ? '#ffffff' : '#71717a'}
                     style={styles.microText}
                   >
-                    {getShortDayLabel(day.date)}
+                    {getShortDayLetter(day.date)}
                   </AppText>
-                </View>
+                </Pressable>
               );
             })}
           </View>
         </View>
 
         {/* 2x2 Bento Stats Grid */}
-        <View style={styles.statsGrid}>
-          <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-            <Clock size={16} color={dominantAccent} />
-            <AppText variant="h2" weight="extraBold" color="#ffffff">
-              {insights.totalHoursListened}h
-            </AppText>
-            <AppText variant="caption" color="#71717a">
-              Total listened
-            </AppText>
-          </View>
+        <View style={styles.sectionWrap}>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            OVERVIEW
+          </AppText>
 
-          <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-            <Timer size={16} color="#34d399" />
-            <AppText variant="h2" weight="extraBold" color="#ffffff">
-              {insights.totalFocusSessions}
-            </AppText>
-            <AppText variant="caption" color="#71717a">
-              Focus cycles ({insights.totalFocusMinutes}m)
-            </AppText>
-          </View>
-
-          <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-            <Moon size={16} color="#a78bfa" />
-            <AppText variant="h2" weight="extraBold" color="#ffffff">
-              {insights.avgSleepQuality !== null ? `${insights.avgSleepQuality}/5` : '—'}
-            </AppText>
-            <AppText variant="caption" color="#71717a">
-              Avg sleep quality
-            </AppText>
-          </View>
-
-          <View style={[styles.statCard, { backgroundColor: theme.card }]}>
-            {topTrack ? (
-              renderTrackIcon(topTrack.id, topTrack.accent, 16)
-            ) : (
-              <Headphones size={16} color="#71717a" />
-            )}
-            <AppText variant="h3" weight="bold" color="#ffffff" numberOfLines={1}>
-              {topTrack ? topTrack.name : 'No data yet'}
-            </AppText>
-            <AppText variant="caption" color="#71717a">
-              Top sound layer
-            </AppText>
-          </View>
-        </View>
-
-        {/* Charts Row */}
-        <View style={[styles.chartsRow, isWide && styles.chartsRowWide]}>
-          {/* 7-Day Listening Bar Chart */}
-          <View
-            style={[
-              styles.bentoCard,
-              isWide && styles.bentoHalf,
-              { backgroundColor: theme.card },
-            ]}
-          >
-            <View style={styles.cardHeader}>
-              <AppText variant="eyebrow" color="#71717a">
-                LISTENING (LAST 7 DAYS)
-              </AppText>
-              <Sparkles size={13} color={dominantAccent} />
+          <View style={[styles.statsGrid, isWide && styles.statsGridWide]}>
+            <View style={[styles.statCard, { backgroundColor: theme.card }]}>
+              <View style={[styles.iconBox, { backgroundColor: `${dominantAccent}1A` }]}>
+                <Clock size={15} color={dominantAccent} />
+              </View>
+              <View style={styles.statTextGroup}>
+                <AppText variant="h2" weight="extraBold" color="#ffffff">
+                  {insights.totalHoursListened}h
+                </AppText>
+                <AppText variant="caption" color="#71717a" numberOfLines={1}>
+                  Total listened
+                </AppText>
+              </View>
             </View>
 
-            <View style={styles.barChart}>
-              {insights.last7Days.map((day) => {
-                const mins = Math.round(day.listenedSec / 60);
-                const heightPct = Math.max(6, Math.round((mins / maxDailyMin) * 100));
-                return (
-                  <View key={day.date} style={styles.barCol}>
-                    <AppText variant="caption" color="#71717a" style={styles.barValue}>
-                      {mins > 0 ? `${mins}m` : ''}
-                    </AppText>
-                    <View style={styles.barTrack}>
-                      <View
-                        style={[
-                          styles.barFill,
-                          {
-                            height: `${heightPct}%`,
-                            backgroundColor:
-                              mins > 0 ? dominantAccent : 'rgba(255,255,255,0.08)',
-                          },
-                        ]}
-                      />
-                    </View>
-                    <AppText variant="caption" color="#71717a" style={styles.microText}>
-                      {getShortDayLabel(day.date)}
-                    </AppText>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-
-          {/* Sleep Quality Over Time + Check-In */}
-          <View
-            style={[
-              styles.bentoCard,
-              isWide && styles.bentoHalf,
-              { backgroundColor: theme.card },
-            ]}
-          >
-            <View style={styles.cardHeader}>
-              <AppText variant="eyebrow" color="#71717a">
-                SLEEP QUALITY (7 DAYS)
-              </AppText>
-              <Moon size={13} color="#a78bfa" />
+            <View style={[styles.statCard, { backgroundColor: theme.card }]}>
+              <View style={[styles.iconBox, { backgroundColor: 'rgba(52,211,153,0.14)' }]}>
+                <Timer size={15} color="#34d399" />
+              </View>
+              <View style={styles.statTextGroup}>
+                <AppText variant="h2" weight="extraBold" color="#ffffff">
+                  {insights.totalFocusSessions}
+                </AppText>
+                <AppText variant="caption" color="#71717a" numberOfLines={1}>
+                  Focus ({insights.totalFocusMinutes}m)
+                </AppText>
+              </View>
             </View>
 
-            <View style={styles.barChart}>
-              {insights.last7Days.map((day) => {
-                const q = day.sleepQuality ?? 0;
-                const heightPct = q > 0 ? Math.round((q / 5) * 100) : 6;
-                return (
-                  <View key={day.date} style={styles.barCol}>
-                    <AppText variant="caption" color="#a78bfa" style={styles.barValue}>
-                      {q > 0 ? `${q}` : ''}
-                    </AppText>
-                    <View style={styles.barTrack}>
-                      <View
-                        style={[
-                          styles.barFill,
-                          {
-                            height: `${heightPct}%`,
-                            backgroundColor: q > 0 ? '#a78bfa' : 'rgba(255,255,255,0.08)',
-                          },
-                        ]}
-                      />
-                    </View>
-                    <AppText variant="caption" color="#71717a" style={styles.microText}>
-                      {getShortDayLabel(day.date)}
-                    </AppText>
-                  </View>
-                );
-              })}
+            <View style={[styles.statCard, { backgroundColor: theme.card }]}>
+              <View style={[styles.iconBox, { backgroundColor: 'rgba(167,139,250,0.16)' }]}>
+                <Moon size={15} color="#a78bfa" />
+              </View>
+              <View style={styles.statTextGroup}>
+                <AppText variant="h2" weight="extraBold" color="#ffffff">
+                  {insights.avgSleepQuality !== null ? `${insights.avgSleepQuality}/5` : '—'}
+                </AppText>
+                <AppText variant="caption" color="#71717a" numberOfLines={1}>
+                  Avg sleep
+                </AppText>
+              </View>
             </View>
 
-            {/* Daily Sleep Check-In */}
-            <View style={styles.checkInWrap}>
-              <AppText variant="caption" weight="semiBold" color="#a1a1aa">
-                How did you sleep last night?
-              </AppText>
-              <View style={styles.ratingRow}>
-                {SLEEP_RATINGS.map((item) => {
-                  const selected = insights.todaySleepQuality === item.value;
-                  return (
-                    <Pressable
-                      key={item.value}
-                      onPress={() => handleRateSleep(item.value)}
-                      style={[
-                        styles.ratingPill,
-                        selected && {
-                          backgroundColor: 'rgba(167,139,250,0.2)',
-                          borderColor: '#a78bfa',
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="numeric"
-                        weight="bold"
-                        color={selected ? '#ffffff' : '#a1a1aa'}
-                      >
-                        {item.value}
-                      </AppText>
-                      <AppText
-                        variant="caption"
-                        color={selected ? '#e4e4e7' : '#71717a'}
-                        style={styles.ratingLabel}
-                        numberOfLines={1}
-                      >
-                        {item.label}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
+            <View style={[styles.statCard, { backgroundColor: theme.card }]}>
+              <View
+                style={[
+                  styles.iconBox,
+                  {
+                    backgroundColor: topTrack
+                      ? `${topTrack.accent}1C`
+                      : 'rgba(255,255,255,0.06)',
+                  },
+                ]}
+              >
+                {topTrack ? (
+                  renderTrackIcon(topTrack.id, topTrack.accent, 15)
+                ) : (
+                  <Headphones size={15} color="#71717a" />
+                )}
+              </View>
+              <View style={styles.statTextGroup}>
+                <AppText variant="h3" weight="bold" color="#ffffff" numberOfLines={1}>
+                  {topTrack ? topTrack.name : 'No data yet'}
+                </AppText>
+                <AppText variant="caption" color="#71717a" numberOfLines={1}>
+                  Top sound
+                </AppText>
               </View>
             </View>
           </View>
         </View>
 
-        {/* Reset Data Button */}
-        <Pressable onPress={handleReset} style={styles.resetBtn}>
+        {/* Interactive 7-Day Activity Card */}
+        <View style={styles.sectionWrap}>
+          <View style={styles.sectionHeaderRow}>
+            <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+              LAST 7 DAYS
+            </AppText>
+            <AppText variant="caption" weight="semiBold" color="#a1a1aa" style={styles.microText}>
+              {chartTab === 'listening'
+                ? `${weekSummary.totalMin}m total`
+                : insights.avgSleepQuality !== null
+                  ? `Avg ${insights.avgSleepQuality}/5`
+                  : 'No ratings yet'}
+            </AppText>
+          </View>
+
+          <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
+            {/* Segmented Switcher */}
+            <View style={styles.chartSwitcher}>
+              <Pressable
+                onPress={() => {
+                  haptics.tick();
+                  setChartTab('listening');
+                }}
+                style={[
+                  styles.chartSwitchBtn,
+                  chartTab === 'listening' && {
+                    backgroundColor: `${dominantAccent}22`,
+                    borderColor: `${dominantAccent}55`,
+                  },
+                ]}
+              >
+                <Sparkles
+                  size={12}
+                  color={chartTab === 'listening' ? dominantAccent : '#71717a'}
+                />
+                <AppText
+                  variant="caption"
+                  weight="bold"
+                  color={chartTab === 'listening' ? '#ffffff' : '#71717a'}
+                >
+                  Listening
+                </AppText>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  haptics.tick();
+                  setChartTab('sleep');
+                }}
+                style={[
+                  styles.chartSwitchBtn,
+                  chartTab === 'sleep' && {
+                    backgroundColor: 'rgba(167,139,250,0.2)',
+                    borderColor: 'rgba(167,139,250,0.55)',
+                  },
+                ]}
+              >
+                <Moon size={12} color={chartTab === 'sleep' ? '#a78bfa' : '#71717a'} />
+                <AppText
+                  variant="caption"
+                  weight="bold"
+                  color={chartTab === 'sleep' ? '#ffffff' : '#71717a'}
+                >
+                  Sleep Quality
+                </AppText>
+              </Pressable>
+            </View>
+
+            {/* Tappable 7-Day Bar Chart */}
+            <View style={styles.barChart}>
+              {insights.last7Days.map((day, idx) => {
+                const isSelected = idx === safeIdx;
+                const mins = Math.round(day.listenedSec / 60);
+                const sleepQ = day.sleepQuality ?? 0;
+
+                const hasVal = chartTab === 'listening' ? mins > 0 : sleepQ > 0;
+                const heightPct =
+                  chartTab === 'listening'
+                    ? hasVal
+                      ? Math.max(10, Math.round((mins / maxDailyMin) * 100))
+                      : 6
+                    : hasVal
+                      ? Math.round((sleepQ / 5) * 100)
+                      : 6;
+
+                const topLabel =
+                  chartTab === 'listening'
+                    ? mins > 0
+                      ? `${mins}m`
+                      : ''
+                    : sleepQ > 0
+                      ? `${sleepQ}`
+                      : '';
+
+                return (
+                  <Pressable
+                    key={day.date}
+                    onPress={() => {
+                      haptics.tick();
+                      setSelectedDayIdx(idx);
+                    }}
+                    style={styles.barCol}
+                  >
+                    <AppText
+                      variant="caption"
+                      weight={isSelected ? 'bold' : 'medium'}
+                      color={isSelected ? '#ffffff' : hasVal ? chartAccent : '#52525b'}
+                      style={styles.barValue}
+                    >
+                      {topLabel}
+                    </AppText>
+                    <View
+                      style={[
+                        styles.barTrack,
+                        isSelected && {
+                          backgroundColor: 'rgba(255,255,255,0.09)',
+                          borderColor: `${chartAccent}55`,
+                          borderWidth: 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.barFill,
+                          {
+                            height: `${heightPct}%`,
+                            backgroundColor: hasVal
+                              ? chartAccent
+                              : 'rgba(255,255,255,0.08)',
+                            opacity: isSelected ? 1 : hasVal ? 0.72 : 0.6,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <AppText
+                      variant="caption"
+                      weight={isSelected ? 'bold' : 'medium'}
+                      color={isSelected ? '#ffffff' : '#71717a'}
+                      style={styles.microText}
+                    >
+                      {getShortDayLetter(day.date)}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Selected Day Breakdown Strip */}
+            {selectedDay && (
+              <View style={styles.dayDetailStrip}>
+                <AppText variant="caption" weight="bold" color="#e4e4e7">
+                  {getReadableDay(selectedDay.date, selectedIsToday)}
+                </AppText>
+                <View style={styles.dayDetailPills}>
+                  <AppText variant="caption" color="#a1a1aa" style={styles.microText}>
+                    {Math.round(selectedDay.listenedSec / 60)}m listened
+                  </AppText>
+                  <AppText variant="caption" color="#52525b" style={styles.microText}>
+                    ·
+                  </AppText>
+                  <AppText variant="caption" color="#34d399" style={styles.microText}>
+                    {selectedDay.focusSessions} focus
+                  </AppText>
+                  {selectedDay.sleepQuality ? (
+                    <>
+                      <AppText variant="caption" color="#52525b" style={styles.microText}>
+                        ·
+                      </AppText>
+                      <AppText variant="caption" color="#a78bfa" style={styles.microText}>
+                        Sleep {selectedDay.sleepQuality}/5
+                      </AppText>
+                    </>
+                  ) : null}
+                </View>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Dedicated Daily Sleep Check-In Card */}
+        <View style={styles.sectionWrap}>
+          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
+            SLEEP CHECK-IN
+          </AppText>
+
+          <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
+            <View style={styles.checkInHeader}>
+              <View style={[styles.iconBox, { backgroundColor: 'rgba(167,139,250,0.16)' }]}>
+                <Moon size={15} color="#a78bfa" />
+              </View>
+              <View style={{ flex: 1, gap: 1 }}>
+                <AppText variant="body" weight="bold" color="#ffffff">
+                  How did you sleep last night?
+                </AppText>
+                <AppText variant="caption" color="#71717a">
+                  {insights.todaySleepQuality
+                    ? `Logged ${insights.todaySleepQuality}/5 · Tap to update`
+                    : 'Tap a score to track your rest trend'}
+                </AppText>
+              </View>
+            </View>
+
+            <View style={styles.ratingRow}>
+              {SLEEP_RATINGS.map((item) => {
+                const selected = insights.todaySleepQuality === item.value;
+                return (
+                  <Pressable
+                    key={item.value}
+                    onPress={() => handleRateSleep(item.value)}
+                    style={({ pressed }) => [
+                      styles.ratingPill,
+                      selected && {
+                        backgroundColor: 'rgba(167,139,250,0.2)',
+                        borderColor: '#a78bfa',
+                      },
+                      pressed && { transform: [{ scale: 0.96 }] },
+                    ]}
+                  >
+                    <AppText
+                      variant="numeric"
+                      color={selected ? '#ffffff' : '#d4d4d8'}
+                      style={{ fontSize: 15 }}
+                    >
+                      {item.value}
+                    </AppText>
+                    <AppText
+                      variant="caption"
+                      color={selected ? '#e4e4e7' : '#71717a'}
+                      style={styles.ratingLabel}
+                      numberOfLines={1}
+                    >
+                      {item.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+
+        {/* Subtle Reset Data Action */}
+        <Pressable
+          onPress={handleReset}
+          style={({ pressed }) => [styles.resetBtn, pressed && { opacity: 0.6 }]}
+        >
           <Trash2 size={14} color="#71717a" />
           <AppText variant="caption" weight="semiBold" color="#71717a">
             Reset Insights Data
@@ -364,12 +634,21 @@ export function InsightsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1 },
+  safe: { flex: 1, overflow: 'hidden' },
+  topRightOrb: {
+    position: 'absolute',
+    top: -120,
+    right: -110,
+    width: 380,
+    height: 380,
+    borderRadius: 190,
+    ...(Platform.OS === 'web' ? ({ filter: 'blur(110px)' } as object) : {}),
+  },
   content: {
     paddingHorizontal: 20,
     paddingTop: 14,
-    paddingBottom: 190,
-    gap: 16,
+    paddingBottom: 195,
+    gap: 18,
     width: '100%',
     maxWidth: 760,
     alignSelf: 'center',
@@ -378,18 +657,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
   bestBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 99,
     borderWidth: 1,
   },
+
+  // Hero Streak Card
   heroCard: {
-    borderRadius: 26,
+    borderRadius: 28,
     padding: 20,
     borderWidth: 1,
     gap: 18,
@@ -398,6 +680,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
   },
   streakLeft: {
     flexDirection: 'row',
@@ -405,11 +688,16 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   flameCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  eyebrowSmall: {
+    fontSize: 10,
+    letterSpacing: 1.2,
   },
   streakNumRow: {
     flexDirection: 'row',
@@ -418,10 +706,18 @@ const styles = StyleSheet.create({
   },
   streakNum: {
     fontSize: 32,
+    lineHeight: 36,
+  },
+  todayCluster: {
+    alignItems: 'flex-end',
+    gap: 4,
   },
   todayPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: 99,
     backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
@@ -438,50 +734,98 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  weekDotOuter: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   weekDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
   },
   microText: {
     fontSize: 11,
   },
+
+  // Bento Sections
+  sectionWrap: {
+    gap: 9,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingRight: 4,
+  },
+  sectionLabel: {
+    paddingHorizontal: 4,
+  },
+  bentoCard: {
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
+    gap: 14,
+  },
+  iconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // 2x2 Stats Grid
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
+  },
+  statsGridWide: {
+    flexWrap: 'nowrap',
   },
   statCard: {
     flexGrow: 1,
     flexBasis: '46%',
     borderRadius: 22,
-    padding: 16,
+    padding: 15,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
-    gap: 6,
+    gap: 10,
   },
-  chartsRow: { gap: 12 },
-  chartsRowWide: { flexDirection: 'row' },
-  bentoHalf: { flex: 1 },
-  bentoCard: {
-    borderRadius: 24,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-    gap: 14,
+  statTextGroup: {
+    gap: 2,
   },
-  cardHeader: {
+
+  // Interactive Chart Card
+  chartSwitcher: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  chartSwitchBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.07)',
   },
   barChart: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    height: 132,
+    height: 138,
     gap: 8,
-    paddingTop: 12,
+    paddingTop: 8,
   },
   barCol: {
     flex: 1,
@@ -495,9 +839,9 @@ const styles = StyleSheet.create({
   },
   barTrack: {
     flex: 1,
-    width: 14,
+    width: 16,
     borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
     justifyContent: 'flex-end',
     overflow: 'hidden',
   },
@@ -505,36 +849,54 @@ const styles = StyleSheet.create({
     width: '100%',
     borderRadius: 99,
   },
-  checkInWrap: {
+  dayDetailStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.07)',
+    borderTopColor: 'rgba(255,255,255,0.06)',
+  },
+  dayDetailPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+  },
+
+  // Sleep Check-In Card
+  checkInHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
   },
   ratingRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 7,
   },
   ratingPill: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 2,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.07)',
     gap: 2,
   },
   ratingLabel: {
-    fontSize: 9,
+    fontSize: 9.5,
   },
+
   resetBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 12,
-    opacity: 0.8,
+    paddingVertical: 10,
+    opacity: 0.78,
   },
 });

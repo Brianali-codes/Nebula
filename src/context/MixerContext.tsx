@@ -170,31 +170,51 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
 
   // Insights state
   const [insightsData, setInsightsData] = useState<InsightsData>(EMPTY_INSIGHTS);
+
+  // Live refs so callbacks remain referentially stable across renders
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const masterVolRef = useRef(masterVol);
+  masterVolRef.current = masterVol;
   const mixRef = useRef(mix);
   mixRef.current = mix;
+  const allTracksRef = useRef(allTracks);
+  allTracksRef.current = allTracks;
+  const customPresetsRef = useRef(customPresets);
+  customPresetsRef.current = customPresets;
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const pomoPresetRef = useRef(pomoPreset);
+  pomoPresetRef.current = pomoPreset;
+  const pomoPhaseRef = useRef(pomoPhase);
+  pomoPhaseRef.current = pomoPhase;
+  const pomoRunningRef = useRef(pomoRunning);
+  pomoRunningRef.current = pomoRunning;
+  const pomoSecondsLeftRef = useRef(pomoSecondsLeft);
+  pomoSecondsLeftRef.current = pomoSecondsLeft;
 
   const theme = THEMES[prefs.theme];
   const allPresets = useMemo(() => [...BUILT_IN_PRESETS, ...customPresets], [customPresets]);
 
-  const mutateTodayInsight = (
-    updater: (day: DailyInsight) => DailyInsight,
-    dateKey = getLocalDateKey()
-  ) => {
-    setInsightsData((prev) => {
-      const existing = prev.days[dateKey] ?? createEmptyDay(dateKey);
-      const updatedDays = {
-        ...prev.days,
-        [dateKey]: updater(existing),
-      };
-      const streak = computeCurrentStreak(updatedDays);
-      const next: InsightsData = {
-        days: updatedDays,
-        bestStreak: Math.max(prev.bestStreak, streak),
-      };
-      saveInsights(next);
-      return next;
-    });
-  };
+  const mutateTodayInsight = useCallback(
+    (updater: (day: DailyInsight) => DailyInsight, dateKey = getLocalDateKey()) => {
+      setInsightsData((prev) => {
+        const existing = prev.days[dateKey] ?? createEmptyDay(dateKey);
+        const updatedDays = {
+          ...prev.days,
+          [dateKey]: updater(existing),
+        };
+        const streak = computeCurrentStreak(updatedDays);
+        const next: InsightsData = {
+          days: updatedDays,
+          bestStreak: Math.max(prev.bestStreak, streak),
+        };
+        saveInsights(next);
+        return next;
+      });
+    },
+    []
+  );
 
   // Load saved insights on mount
   useEffect(() => {
@@ -227,7 +247,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     }, TICK_SEC * 1000);
 
     return () => clearInterval(id);
-  }, [isPlaying]);
+  }, [isPlaying, mutateTodayInsight]);
 
   // Hydrate saved custom tracks, presets, preferences, and startup scene
   useEffect(() => {
@@ -261,6 +281,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
               category: 'custom',
               mix: normalizeMix(p.mix),
             }));
+            customPresetsRef.current = loadedCustom;
             setCustomPresets(loadedCustom);
           } catch {}
         }
@@ -273,6 +294,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
               ...parsed,
               theme: parsed.theme && THEMES[parsed.theme] ? parsed.theme : DEFAULT_PREFS.theme,
             };
+            prefsRef.current = merged;
             setPrefs(merged);
             mixerEngine.setMixWithOthers(merged.mixWithOthers);
             haptics.setEnabled(merged.hapticsEnabled !== false);
@@ -311,9 +333,9 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
       setSleepSecondsLeft(remaining);
 
       if (
-        remaining <= prefs.fadeOutSec &&
+        remaining <= prefsRef.current.fadeOutSec &&
         remaining > 0 &&
-        isPlaying &&
+        isPlayingRef.current &&
         !fadeStartedRef.current
       ) {
         fadeStartedRef.current = true;
@@ -343,14 +365,14 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [sleepEndsAt, sleepTotalSec, isPlaying, prefs.fadeOutSec]);
+  }, [sleepEndsAt, sleepTotalSec, mutateTodayInsight]);
 
   // Helper to apply break audio behavior
-  const applyBreakTransition = (enteringBreak: boolean) => {
+  const applyBreakTransition = useCallback((enteringBreak: boolean) => {
     if (enteringBreak) {
-      if (prefs.breakBehavior === 'duck') {
+      if (prefsRef.current.breakBehavior === 'duck') {
         mixerEngine.setDucked(true);
-      } else if (prefs.breakBehavior === 'pause' && isPlaying) {
+      } else if (prefsRef.current.breakBehavior === 'pause' && isPlayingRef.current) {
         pausedByPomoRef.current = true;
         mixerEngine.pause(false);
         setIsPlaying(false);
@@ -362,7 +384,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
         mixerEngine.play(true).then(() => setIsPlaying(true));
       }
     }
-  };
+  }, []);
 
   // Pomodoro wall-clock loop
   useEffect(() => {
@@ -373,17 +395,19 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
       setPomoSecondsLeft(remaining);
 
       if (remaining === 0) {
-        const nextPhase = pomoPhase === 'work' ? 'break' : 'work';
-        if (pomoPhase === 'work') {
+        const curPhase = pomoPhaseRef.current;
+        const curPreset = pomoPresetRef.current;
+        const nextPhase = curPhase === 'work' ? 'break' : 'work';
+        if (curPhase === 'work') {
           setCompletedSessions((c) => c + 1);
           mutateTodayInsight((day) => ({
             ...day,
             focusSessions: day.focusSessions + 1,
-            focusMinutes: day.focusMinutes + pomoPreset.workMin,
+            focusMinutes: day.focusMinutes + curPreset.workMin,
           }));
         }
         applyBreakTransition(nextPhase === 'break');
-        const nextSec = (nextPhase === 'work' ? pomoPreset.workMin : pomoPreset.breakMin) * 60;
+        const nextSec = (nextPhase === 'work' ? curPreset.workMin : curPreset.breakMin) * 60;
         setPomoPhase(nextPhase);
         setPomoSecondsLeft(nextSec);
         setPomoEndsAt(Date.now() + nextSec * 1000);
@@ -393,20 +417,21 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [pomoRunning, pomoEndsAt, pomoPhase, pomoPreset, prefs.breakBehavior, isPlaying]);
+  }, [pomoRunning, pomoEndsAt, applyBreakTransition, mutateTodayInsight]);
 
-  const togglePlay = async () => {
-    if (isPlaying) {
+  const togglePlay = useCallback(async () => {
+    if (isPlayingRef.current) {
       pausedByPomoRef.current = false;
       mixerEngine.pause(false);
       setIsPlaying(false);
     } else {
-      allTracks.forEach((t) => mixerEngine.setTrackVolume(t.id, mix[t.id] ?? 0));
-      mixerEngine.setMasterVolume(masterVol);
+      const curMix = mixRef.current;
+      allTracksRef.current.forEach((t) => mixerEngine.setTrackVolume(t.id, curMix[t.id] ?? 0));
+      mixerEngine.setMasterVolume(masterVolRef.current);
       await mixerEngine.play(true);
       setIsPlaying(true);
     }
-  };
+  }, []);
 
   const setTrackVolume = useCallback((id: TrackId, value: number) => {
     setMix((prev) => ({ ...prev, [id]: value }));
@@ -453,14 +478,14 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     setStoredCustoms(nextList);
   }, []);
 
-  const applyMix = (nextMix: Partial<MixState>) => {
+  const applyMix = useCallback((nextMix: Partial<MixState>) => {
     const full = normalizeMix(nextMix);
     setMix(full);
     mixerEngine.transitionToMix(full, 400);
-  };
+  }, []);
 
-  const randomizeMix = () => {
-    const isSupporter = Boolean(prefs.supporterTier);
+  const randomizeMix = useCallback(() => {
+    const isSupporter = Boolean(prefsRef.current.supporterTier);
     const ids = TRACKS.filter((t) => !t.supporterOnly || isSupporter).map((t) => t.id);
     const count = 2 + Math.floor(Math.random() * 3);
     const chosen = new Set([...ids].sort(() => Math.random() - 0.5).slice(0, count));
@@ -469,89 +494,108 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
       next[id] = chosen.has(id) ? Number((0.2 + Math.random() * 0.55).toFixed(2)) : 0;
     });
     applyMix(next);
-  };
+  }, [applyMix]);
 
-  const clearMix = () => applyMix(EMPTY_MIX);
+  const clearMix = useCallback(() => applyMix(EMPTY_MIX), [applyMix]);
 
-  const persistPresets = async (next: Preset[]) => {
+  const persistPresets = useCallback(async (next: Preset[]) => {
+    customPresetsRef.current = next;
     setCustomPresets(next);
     await AsyncStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(next));
-  };
+  }, []);
 
-  const saveCustomPreset = async (name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const activeNames = allTracks
-      .filter((t) => (mix[t.id] ?? 0) > 0.05)
-      .slice(0, 2)
-      .map((t) => t.name.split(' ')[0])
-      .join(' + ');
+  const saveCustomPreset = useCallback(
+    async (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const curMix = mixRef.current;
+      const activeNames = allTracksRef.current
+        .filter((t) => (curMix[t.id] ?? 0) > 0.05)
+        .slice(0, 2)
+        .map((t) => t.name.split(' ')[0])
+        .join(' + ');
 
-    await persistPresets([
-      ...customPresets,
-      {
-        id: String(Date.now()),
-        name: trimmed,
-        tag: activeNames || 'Custom Mix',
-        category: 'custom',
-        mix: normalizeMix(mix),
-      },
-    ]);
-  };
-
-  const renameCustomPreset = async (id: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    await persistPresets(customPresets.map((p) => (p.id === id ? { ...p, name: trimmed } : p)));
-  };
-
-  const deleteCustomPreset = async (id: string) => {
-    await persistPresets(customPresets.filter((p) => p.id !== id));
-  };
-
-  const exportPresetsJson = () => JSON.stringify(customPresets, null, 2);
-
-  const importPresetsJson = async (raw: string) => {
-    try {
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) {
-        return { ok: false, message: 'JSON must be an array of presets.' };
-      }
-      const imported: Preset[] = parsed
-        .filter((item) => item && typeof item.name === 'string' && item.mix)
-        .map((item, idx) => ({
-          id: `${Date.now()}-${idx}`,
-          name: item.name.trim() || 'Imported Mix',
-          tag: typeof item.tag === 'string' ? item.tag : 'Imported',
+      await persistPresets([
+        ...customPresetsRef.current,
+        {
+          id: String(Date.now()),
+          name: trimmed,
+          tag: activeNames || 'Custom Mix',
           category: 'custom',
-          mix: normalizeMix(item.mix),
-        }));
+          mix: normalizeMix(curMix),
+        },
+      ]);
+    },
+    [persistPresets]
+  );
 
-      if (imported.length === 0) {
-        return { ok: false, message: 'No valid presets found in JSON.' };
+  const renameCustomPreset = useCallback(
+    async (id: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      await persistPresets(
+        customPresetsRef.current.map((p) => (p.id === id ? { ...p, name: trimmed } : p))
+      );
+    },
+    [persistPresets]
+  );
+
+  const deleteCustomPreset = useCallback(
+    async (id: string) => {
+      await persistPresets(customPresetsRef.current.filter((p) => p.id !== id));
+    },
+    [persistPresets]
+  );
+
+  const exportPresetsJson = useCallback(
+    () => JSON.stringify(customPresetsRef.current, null, 2),
+    []
+  );
+
+  const importPresetsJson = useCallback(
+    async (raw: string) => {
+      try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+          return { ok: false, message: 'JSON must be an array of presets.' };
+        }
+        const imported: Preset[] = parsed
+          .filter((item) => item && typeof item.name === 'string' && item.mix)
+          .map((item, idx) => ({
+            id: `${Date.now()}-${idx}`,
+            name: item.name.trim() || 'Imported Mix',
+            tag: typeof item.tag === 'string' ? item.tag : 'Imported',
+            category: 'custom',
+            mix: normalizeMix(item.mix),
+          }));
+
+        if (imported.length === 0) {
+          return { ok: false, message: 'No valid presets found in JSON.' };
+        }
+
+        await persistPresets([...customPresetsRef.current, ...imported]);
+        return { ok: true, message: `Imported ${imported.length} custom scene(s).` };
+      } catch {
+        return { ok: false, message: 'Invalid JSON format.' };
       }
+    },
+    [persistPresets]
+  );
 
-      await persistPresets([...customPresets, ...imported]);
-      return { ok: true, message: `Imported ${imported.length} custom scene(s).` };
-    } catch {
-      return { ok: false, message: 'Invalid JSON format.' };
-    }
-  };
-
-  const startSleepTimer = (minutes: number) => {
+  const startSleepTimer = useCallback((minutes: number) => {
     mixerEngine.cancelFade();
     fadeStartedRef.current = false;
     setSleepTotalSec(minutes * 60);
     setSleepEndsAt(Date.now() + minutes * 60 * 1000);
-  };
+  }, []);
 
-  const cancelSleepTimer = () => {
+  const cancelSleepTimer = useCallback(() => {
     mixerEngine.cancelFade();
     setSleepEndsAt(null);
     setSleepTotalSec(0);
-  };
+  }, []);
 
-  const selectPomoPreset = (preset: PomoPreset) => {
+  const selectPomoPreset = useCallback((preset: PomoPreset) => {
     mixerEngine.setDucked(false);
     pausedByPomoRef.current = false;
     setPomoPreset(preset);
@@ -559,26 +603,27 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     setPomoRunning(false);
     setPomoEndsAt(null);
     setPomoSecondsLeft(preset.workMin * 60);
-  };
+  }, []);
 
-  const togglePomo = () => {
-    if (pomoRunning) {
+  const togglePomo = useCallback(() => {
+    if (pomoRunningRef.current) {
       setPomoRunning(false);
       setPomoEndsAt(null);
     } else {
-      setPomoEndsAt(Date.now() + pomoSecondsLeft * 1000);
+      setPomoEndsAt(Date.now() + pomoSecondsLeftRef.current * 1000);
       setPomoRunning(true);
     }
-  };
+  }, []);
 
-  const resetPomo = () => {
+  const resetPomo = useCallback(() => {
     mixerEngine.setDucked(false);
     pausedByPomoRef.current = false;
 
+    const curPreset = pomoPresetRef.current;
     const alreadyAtWorkStart =
-      !pomoRunning &&
-      pomoPhase === 'work' &&
-      pomoSecondsLeft === pomoPreset.workMin * 60;
+      !pomoRunningRef.current &&
+      pomoPhaseRef.current === 'work' &&
+      pomoSecondsLeftRef.current === curPreset.workMin * 60;
 
     if (alreadyAtWorkStart) {
       setPomoPreset(POMO_PRESETS[0]);
@@ -588,23 +633,25 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
       setPomoRunning(false);
       setPomoEndsAt(null);
       setPomoPhase('work');
-      setPomoSecondsLeft(pomoPreset.workMin * 60);
+      setPomoSecondsLeft(curPreset.workMin * 60);
     }
-  };
+  }, []);
 
-  const skipPomoPhase = () => {
-    const nextPhase = pomoPhase === 'work' ? 'break' : 'work';
+  const skipPomoPhase = useCallback(() => {
+    const curPreset = pomoPresetRef.current;
+    const nextPhase = pomoPhaseRef.current === 'work' ? 'break' : 'work';
     applyBreakTransition(nextPhase === 'break');
-    const nextSec = (nextPhase === 'work' ? pomoPreset.workMin : pomoPreset.breakMin) * 60;
+    const nextSec = (nextPhase === 'work' ? curPreset.workMin : curPreset.breakMin) * 60;
     setPomoPhase(nextPhase);
     setPomoSecondsLeft(nextSec);
-    if (pomoRunning) {
+    if (pomoRunningRef.current) {
       setPomoEndsAt(Date.now() + nextSec * 1000);
     }
-  };
+  }, [applyBreakTransition]);
 
-  const updatePrefs = async (patch: Partial<UserPrefs>) => {
-    const next = { ...prefs, ...patch };
+  const updatePrefs = useCallback(async (patch: Partial<UserPrefs>) => {
+    const next = { ...prefsRef.current, ...patch };
+    prefsRef.current = next;
     setPrefs(next);
     if (typeof patch.mixWithOthers === 'boolean') {
       await mixerEngine.setMixWithOthers(patch.mixWithOthers);
@@ -613,16 +660,19 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
       haptics.setEnabled(patch.hapticsEnabled);
     }
     await AsyncStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
-  };
+  }, []);
 
-  const logSleepQuality = (rating: 1 | 2 | 3 | 4 | 5, dateKey = getLocalDateKey()) => {
-    mutateTodayInsight((day) => ({ ...day, sleepQuality: rating }), dateKey);
-  };
+  const logSleepQuality = useCallback(
+    (rating: 1 | 2 | 3 | 4 | 5, dateKey = getLocalDateKey()) => {
+      mutateTodayInsight((day) => ({ ...day, sleepQuality: rating }), dateKey);
+    },
+    [mutateTodayInsight]
+  );
 
-  const resetInsights = async () => {
+  const resetInsights = useCallback(async () => {
     setInsightsData(EMPTY_INSIGHTS);
     await saveInsights(EMPTY_INSIGHTS);
-  };
+  }, []);
 
   const insights = useMemo(() => buildInsightsSummary(insightsData), [insightsData]);
 
@@ -654,58 +704,102 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
   const pomoTotalSec = (pomoPhase === 'work' ? pomoPreset.workMin : pomoPreset.breakMin) * 60;
   const pomoProgress = pomoTotalSec > 0 ? Math.max(0, pomoSecondsLeft / pomoTotalSec) : 0;
 
-  return (
-    <MixerContext.Provider
-      value={{
-        isHydrated,
-        isPlaying,
-        masterVol,
-        mix,
-        activeTracks,
-        dominantAccent,
-        togglePlay,
-        setTrackVolume,
-        setMasterVolume,
-        applyMix,
-        randomizeMix,
-        clearMix,
-        customTracks,
-        allTracks,
-        addCustomTrack,
-        deleteCustomTrack,
-        allPresets,
-        customPresets,
-        activePreset,
-        saveCustomPreset,
-        renameCustomPreset,
-        deleteCustomPreset,
-        exportPresetsJson,
-        importPresetsJson,
-        sleepSecondsLeft,
-        sleepProgress,
-        startSleepTimer,
-        cancelSleepTimer,
-        pomoPreset,
-        pomoPhase,
-        pomoRunning,
-        pomoSecondsLeft,
-        pomoProgress,
-        completedSessions,
-        selectPomoPreset,
-        togglePomo,
-        resetPomo,
-        skipPomoPhase,
-        prefs,
-        theme,
-        updatePrefs,
-        insights,
-        logSleepQuality,
-        resetInsights,
-      }}
-    >
-      {children}
-    </MixerContext.Provider>
+  const contextValue = useMemo<MixerContextValue>(
+    () => ({
+      isHydrated,
+      isPlaying,
+      masterVol,
+      mix,
+      activeTracks,
+      dominantAccent,
+      togglePlay,
+      setTrackVolume,
+      setMasterVolume,
+      applyMix,
+      randomizeMix,
+      clearMix,
+      customTracks,
+      allTracks,
+      addCustomTrack,
+      deleteCustomTrack,
+      allPresets,
+      customPresets,
+      activePreset,
+      saveCustomPreset,
+      renameCustomPreset,
+      deleteCustomPreset,
+      exportPresetsJson,
+      importPresetsJson,
+      sleepSecondsLeft,
+      sleepProgress,
+      startSleepTimer,
+      cancelSleepTimer,
+      pomoPreset,
+      pomoPhase,
+      pomoRunning,
+      pomoSecondsLeft,
+      pomoProgress,
+      completedSessions,
+      selectPomoPreset,
+      togglePomo,
+      resetPomo,
+      skipPomoPhase,
+      prefs,
+      theme,
+      updatePrefs,
+      insights,
+      logSleepQuality,
+      resetInsights,
+    }),
+    [
+      isHydrated,
+      isPlaying,
+      masterVol,
+      mix,
+      activeTracks,
+      dominantAccent,
+      togglePlay,
+      setTrackVolume,
+      setMasterVolume,
+      applyMix,
+      randomizeMix,
+      clearMix,
+      customTracks,
+      allTracks,
+      addCustomTrack,
+      deleteCustomTrack,
+      allPresets,
+      customPresets,
+      activePreset,
+      saveCustomPreset,
+      renameCustomPreset,
+      deleteCustomPreset,
+      exportPresetsJson,
+      importPresetsJson,
+      sleepSecondsLeft,
+      sleepProgress,
+      startSleepTimer,
+      cancelSleepTimer,
+      pomoPreset,
+      pomoPhase,
+      pomoRunning,
+      pomoSecondsLeft,
+      pomoProgress,
+      completedSessions,
+      selectPomoPreset,
+      togglePomo,
+      resetPomo,
+      skipPomoPhase,
+      prefs,
+      theme,
+      updatePrefs,
+      insights,
+      logSleepQuality,
+      resetInsights,
+    ]
   );
+
+  return <MixerContext.Provider value={contextValue}>{children}</MixerContext.Provider>;
 }
 
 export function useMixer() {

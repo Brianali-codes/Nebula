@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Check,
@@ -639,6 +639,7 @@ const VerticalPillarColumn = React.memo(function VerticalPillarColumn({
 
 export function MixerScreen() {
   const navigation = useNavigation();
+  const isFocused = useIsFocused();
   const { width } = useWindowDimensions();
   const {
     isPlaying,
@@ -830,9 +831,10 @@ export function MixerScreen() {
     Math.floor((innerWidth - pillarGap * (pillarCols - 1)) / pillarCols)
   );
 
+  // Paused when tab is unfocused
   const nativeOrbAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (Platform.OS === 'web') return;
+    if (Platform.OS === 'web' || !isFocused) return;
 
     const loop = Animated.loop(
       Animated.sequence([
@@ -852,7 +854,7 @@ export function MixerScreen() {
     );
     loop.start();
     return () => loop.stop();
-  }, [nativeOrbAnim]);
+  }, [nativeOrbAnim, isFocused]);
 
   useEffect(() => {
     return () => {

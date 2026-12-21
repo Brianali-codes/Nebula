@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import * as Battery from 'expo-battery';
 import {
   Animated,
+  AppState,
   Easing,
   Modal,
   Platform,
@@ -37,6 +39,11 @@ import { AodClockFace } from './AodClockFace';
 import { AodCustomizerModal } from './AodCustomizerModal';
 import { TactileFader } from './TactileFader';
 import { AppText } from './AppText';
+import {
+  applyAodHardwareDim,
+  captureBaselineBrightness,
+  restoreAodBrightness,
+} from '../utils/aodBrightness';
 import { haptics } from '../utils/haptics';
 
 interface ZenFocusModalProps {
@@ -105,9 +112,12 @@ export function ZenFocusModal({
   const [now, setNow] = useState(() => new Date());
   const [displayMode, setDisplayMode] = useState<DisplayMode>('auto');
   const [isAwake, setIsAwake] = useState(false);
+  const [isDimmed, setIsDimmed] = useState(false);
   const [isLandscape, setIsLandscape] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [unlockNotice, setUnlockNotice] = useState(false);
+  const [lowPowerMode, setLowPowerMode] = useState(false);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
 
   const isSupporter = Boolean(prefs.supporterTier);
   const rawAod: AodConfig = { ...DEFAULT_AOD_CONFIG, ...(prefs.aod ?? {}) };
@@ -149,6 +159,8 @@ export function ZenFocusModal({
       ? '#34d399'
       : dominantAccent;
 
+  const conservePower = (!customizeOpen && isDimmed && !isAwake) || lowPowerMode;
+
   const dimAnim = useRef(new Animated.Value(0)).current;
   const controlsOpacity = useRef(new Animated.Value(0)).current;
   const shiftX = useRef(new Animated.Value(0)).current;
@@ -167,6 +179,7 @@ export function ZenFocusModal({
     (duration = 1100) => {
       clearDimTimer();
       setIsAwake(false);
+      setIsDimmed(true);
       Animated.parallel([
         Animated.timing(dimAnim, {
           toValue: 1,
@@ -197,6 +210,7 @@ export function ZenFocusModal({
 
   const wakeControls = useCallback(() => {
     setIsAwake(true);
+    setIsDimmed(false);
     Animated.parallel([
       Animated.timing(dimAnim, {
         toValue: 0,
@@ -214,12 +228,80 @@ export function ZenFocusModal({
     scheduleAutoDim(AUTO_DIM_DELAY_MS);
   }, [dimAnim, controlsOpacity, scheduleAutoDim]);
 
+  // Monitor OS Low Power Mode (Battery Saver) via expo-battery
+  useEffect(() => {
+    if (!visible || Platform.OS === 'web') return;
+
+    let mounted = true;
+    Battery.isLowPowerModeEnabledAsync()
+      .then((enabled) => {
+        if (mounted) setLowPowerMode(Boolean(enabled));
+      })
+      .catch(() => {});
+
+    let sub: { remove: () => void } | null = null;
+    try {
+      sub = Battery.addLowPowerModeListener(({ lowPowerMode: enabled }) => {
+        if (mounted) setLowPowerMode(Boolean(enabled));
+      });
+    } catch {
+      // Ignore if listener is unsupported on device
+    }
+
+    return () => {
+      mounted = false;
+      sub?.remove();
+    };
+  }, [visible]);
+
+  // Sync hardware screen brightness with Zen Mode dim/wake state & dimLevel preset
+  useEffect(() => {
+    if (!visible) {
+      restoreAodBrightness(true);
+      return;
+    }
+
+    captureBaselineBrightness();
+
+    if (isDimmed && !isAwake && appActive) {
+      applyAodHardwareDim(aod.dimLevel);
+    } else {
+      restoreAodBrightness(false);
+    }
+  }, [visible, isDimmed, isAwake, appActive, aod.dimLevel]);
+
+  // Track foreground/background state
+  useEffect(() => {
+    if (!visible || Platform.OS === 'web') return;
+
+    setAppActive(AppState.currentState === 'active');
+    const sub = AppState.addEventListener('change', (nextState) => {
+      const active = nextState === 'active';
+      setAppActive(active);
+      if (!active) {
+        restoreAodBrightness(false);
+      }
+    });
+
+    return () => {
+      sub.remove();
+    };
+  }, [visible]);
+
+  // Safety net: always restore brightness on unmount
+  useEffect(() => {
+    return () => {
+      restoreAodBrightness(true);
+    };
+  }, []);
+
   // Auto-dim on open & reset on close
   useEffect(() => {
     if (!visible) {
       clearDimTimer();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       setIsAwake(false);
+      setIsDimmed(false);
       setIsLandscape(false);
       setCustomizeOpen(false);
       setUnlockNotice(false);
@@ -234,6 +316,7 @@ export function ZenFocusModal({
     if (initialCustomize) {
       setCustomizeOpen(true);
       setIsAwake(false);
+      setIsDimmed(true);
       dimAnim.setValue(1);
       controlsOpacity.setValue(0);
       return;
@@ -242,6 +325,7 @@ export function ZenFocusModal({
     dimAnim.setValue(0);
     controlsOpacity.setValue(0);
     setIsAwake(false);
+    setIsDimmed(false);
 
     dimTimerRef.current = setTimeout(() => {
       enterAodDim(1250);
@@ -259,16 +343,45 @@ export function ZenFocusModal({
     shiftY,
   ]);
 
-  useEffect(() => {
-    if (!visible) return;
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, [visible]);
+  // Throttled wall clock: 1s ticks only when seconds or live sweep are visible; minute-boundary otherwise
+  const needsSecondTicks =
+    !showingTimer &&
+    (aod.showSeconds ||
+      (!conservePower &&
+        (aod.styleId === 'minimal' ||
+          aod.styleId === 'halo_ring' ||
+          aod.styleId === 'analog_minimal' ||
+          aod.styleId === 'radial_arc' ||
+          aod.styleId === 'polar_clock' ||
+          aod.styleId === 'side_rail')));
 
-  // Subtle 60s OLED pixel shift (paused while customizing)
   useEffect(() => {
-    if (!visible || !aod.oledShift || customizeOpen) {
+    if (!visible || !appActive) return;
+
+    setNow(new Date());
+
+    if (needsSecondTicks) {
+      const id = setInterval(() => setNow(new Date()), 1000);
+      return () => clearInterval(id);
+    }
+
+    let minuteInterval: ReturnType<typeof setInterval> | null = null;
+    const msUntilNextMinute = 60000 - (Date.now() % 60000) + 50;
+
+    const alignTimeout = setTimeout(() => {
+      setNow(new Date());
+      minuteInterval = setInterval(() => setNow(new Date()), 60000);
+    }, msUntilNextMinute);
+
+    return () => {
+      clearTimeout(alignTimeout);
+      if (minuteInterval) clearInterval(minuteInterval);
+    };
+  }, [visible, appActive, needsSecondTicks]);
+
+  // Subtle OLED pixel shift
+  useEffect(() => {
+    if (!visible || !appActive || !aod.oledShift || customizeOpen) {
       shiftX.setValue(0);
       shiftY.setValue(0);
       return;
@@ -282,6 +395,7 @@ export function ZenFocusModal({
     ];
     let idx = 0;
 
+    const shiftIntervalMs = lowPowerMode ? 90000 : 60000;
     const id = setInterval(() => {
       idx = (idx + 1) % offsets.length;
       Animated.parallel([
@@ -298,10 +412,10 @@ export function ZenFocusModal({
           useNativeDriver: USE_NATIVE,
         }),
       ]).start();
-    }, 60000);
+    }, shiftIntervalMs);
 
     return () => clearInterval(id);
-  }, [visible, aod.oledShift, customizeOpen, shiftX, shiftY]);
+  }, [visible, appActive, aod.oledShift, customizeOpen, lowPowerMode, shiftX, shiftY]);
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -424,7 +538,6 @@ export function ZenFocusModal({
   const stageWidth = isLandscape ? height : width;
   const stageHeight = isLandscape ? width : height;
 
-  // Match AodCustomizerModal's exact panel footprint
   const portraitSheetH = Math.max(300, Math.round(stageHeight * 0.56));
   const landscapeDrawerW = Math.max(264, Math.min(Math.round(stageWidth * 0.46), 370));
 
@@ -434,13 +547,19 @@ export function ZenFocusModal({
 
   const isLandscapeCustomizing = customizeOpen && isLandscape;
 
-  // Use side-by-side StandBy Desk layout in landscape when NOT customizing
+  // Use side-by-side StandBy Desk layout in landscape for circular & stacked faces
   const useLandscapeSplit =
     isLandscape &&
     !customizeOpen &&
     (aod.styleId === 'halo_ring' ||
       aod.styleId === 'astral_dot' ||
-      aod.styleId === 'stacked');
+      aod.styleId === 'stacked' ||
+      aod.styleId === 'vertical_stack' ||
+      aod.styleId === 'zen_circle' ||
+      aod.styleId === 'analog_minimal' ||
+      aod.styleId === 'radial_arc' ||
+      aod.styleId === 'radar_sweep' ||
+      aod.styleId === 'polar_clock');
 
   const clockMaxWidth = isLandscapeCustomizing
     ? Math.max(160, landscapePreviewW - landscapeLeftPad - 28)
@@ -606,6 +725,7 @@ export function ZenFocusModal({
             isLandscape={isLandscape}
             maxWidth={clockMaxWidth}
             maxHeight={clockMaxHeight}
+            conservePower={conservePower}
           />
         </Animated.View>
       </Pressable>
@@ -764,7 +884,7 @@ export function ZenFocusModal({
           )}
 
           {isLandscapeCustomizing ? (
-            /* TRUE 2-PANE LANDSCAPE CUSTOMIZER: Preview strictly on Left, Modal strictly on Right */
+            /* TRUE 2-PANE LANDSCAPE CUSTOMIZER */
             <>
               <View
                 style={[
@@ -817,7 +937,11 @@ export function ZenFocusModal({
                     pointerEvents={isAwake ? 'box-none' : 'none'}
                   >
                     <AppText variant="caption" weight="medium" color="#71717a">
-                      {hasActiveTimer ? 'Tap clock to switch view' : 'Tap anywhere to dim'}
+                      {lowPowerMode
+                        ? 'Battery Saver active'
+                        : hasActiveTimer
+                          ? 'Tap clock to switch view'
+                          : 'Tap anywhere to dim'}
                     </AppText>
 
                     <View style={styles.topBtns}>
@@ -903,6 +1027,7 @@ export function ZenFocusModal({
                             isLandscape={true}
                             maxWidth={clockMaxWidth}
                             maxHeight={clockMaxHeight}
+                            conservePower={conservePower}
                           />
                         </Animated.View>
                       </Pressable>

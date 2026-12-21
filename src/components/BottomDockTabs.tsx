@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,11 +17,18 @@ import {
 } from 'lucide-react-native';
 import { useMixer } from '../context/MixerContext';
 import { formatTime } from '../constants/mixerData';
+import { useAutoChargeAod } from '../hooks/useAutoChargeAod';
 import { TactileFader } from './TactileFader';
 import { ZenFocusModal } from './ZenFocusModal';
 import { AppText } from './AppText';
 
-function TabIcon({ name, color }: { name: string; color: string }) {
+const TabIcon = React.memo(function TabIcon({
+  name,
+  color,
+}: {
+  name: string;
+  color: string;
+}) {
   switch (name) {
     case 'Mixer':
       return <Home size={20} color={color} strokeWidth={2.2} />;
@@ -36,9 +43,68 @@ function TabIcon({ name, color }: { name: string; color: string }) {
     default:
       return null;
   }
-}
+});
 
-export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarProps) {
+const CapsuleDock = React.memo(function CapsuleDock({
+  routes,
+  activeIndex,
+  descriptors,
+  navigation,
+  dockBg,
+}: {
+  routes: BottomTabBarProps['state']['routes'];
+  activeIndex: number;
+  descriptors: BottomTabBarProps['descriptors'];
+  navigation: BottomTabBarProps['navigation'];
+  dockBg: string;
+}) {
+  return (
+    <View style={[styles.capsuleDock, { backgroundColor: dockBg }]}>
+      {routes.map((route, index) => {
+        const { options } = descriptors[route.key];
+        const label =
+          typeof options.tabBarLabel === 'string'
+            ? options.tabBarLabel
+            : options.title ?? route.name;
+        const isFocused = activeIndex === index;
+
+        const onPress = () => {
+          const event = navigation.emit({
+            type: 'tabPress',
+            target: route.key,
+            canPreventDefault: true,
+          });
+          if (!isFocused && !event.defaultPrevented) {
+            navigation.navigate(route.name);
+          }
+        };
+
+        return (
+          <Pressable
+            key={route.key}
+            onPress={onPress}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={isFocused ? { selected: true } : {}}
+            style={({ pressed }) => [
+              styles.circleTab,
+              isFocused && styles.circleTabActive,
+              pressed && { transform: [{ scale: 0.92 }] },
+            ]}
+          >
+            <TabIcon name={route.name} color={isFocused ? '#111113' : '#a1a1aa'} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+});
+
+export const BottomDockTabs = React.memo(function BottomDockTabs({
+  state,
+  descriptors,
+  navigation,
+}: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const [zenOpen, setZenOpen] = useState(false);
 
@@ -49,6 +115,7 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
     activePreset,
     dominantAccent,
     theme,
+    prefs,
     sleepSecondsLeft,
     pomoRunning,
     pomoPhase,
@@ -56,6 +123,25 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
     togglePlay,
     setMasterVolume,
   } = useMixer();
+
+  const handleOpenZen = useCallback(() => {
+    setZenOpen(true);
+  }, []);
+
+  const { markDismissed } = useAutoChargeAod({
+    enabled: Boolean(prefs.autoAodOnCharge),
+    isZenOpen: zenOpen,
+    onAutoOpen: handleOpenZen,
+  });
+
+  const handleCloseZen = useCallback(() => {
+    markDismissed();
+    setZenOpen(false);
+  }, [markDismissed]);
+
+  const handleToggleMute = useCallback(() => {
+    setMasterVolume(masterVol === 0 ? 0.85 : 0);
+  }, [masterVol, setMasterVolume]);
 
   return (
     <>
@@ -91,7 +177,7 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
             </Pressable>
 
             <Pressable
-              onPress={() => setZenOpen(true)}
+              onPress={handleOpenZen}
               style={styles.miniInfo}
               accessibilityLabel="Open Zen Focus mode"
             >
@@ -128,10 +214,7 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
 
             {/* Compact Master Volume */}
             <View style={styles.miniVolWrap}>
-              <Pressable
-                onPress={() => setMasterVolume(masterVol === 0 ? 0.85 : 0)}
-                hitSlop={8}
-              >
+              <Pressable onPress={handleToggleMute} hitSlop={8}>
                 {masterVol === 0 ? (
                   <VolumeX size={14} color="#64748b" />
                 ) : (
@@ -150,7 +233,7 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
             </View>
 
             <Pressable
-              onPress={() => setZenOpen(true)}
+              onPress={handleOpenZen}
               style={styles.zenExpandBtn}
               hitSlop={6}
               accessibilityLabel="Expand Zen Mode"
@@ -160,54 +243,20 @@ export function BottomDockTabs({ state, descriptors, navigation }: BottomTabBarP
           </View>
 
           {/* Signature Floating Frosted Capsule Tab Bar */}
-          <View style={[styles.capsuleDock, { backgroundColor: theme.dock }]}>
-            {state.routes.map((route, index) => {
-              const { options } = descriptors[route.key];
-              const label =
-                typeof options.tabBarLabel === 'string'
-                  ? options.tabBarLabel
-                  : options.title ?? route.name;
-              const isFocused = state.index === index;
-
-              const onPress = () => {
-                const event = navigation.emit({
-                  type: 'tabPress',
-                  target: route.key,
-                  canPreventDefault: true,
-                });
-                if (!isFocused && !event.defaultPrevented) {
-                  navigation.navigate(route.name);
-                }
-              };
-
-              return (
-                <Pressable
-                  key={route.key}
-                  onPress={onPress}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  accessibilityState={isFocused ? { selected: true } : {}}
-                  style={({ pressed }) => [
-                    styles.circleTab,
-                    isFocused && styles.circleTabActive,
-                    pressed && { transform: [{ scale: 0.92 }] },
-                  ]}
-                >
-                  <TabIcon
-                    name={route.name}
-                    color={isFocused ? '#111113' : '#a1a1aa'}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
+          <CapsuleDock
+            routes={state.routes}
+            activeIndex={state.index}
+            descriptors={descriptors}
+            navigation={navigation}
+            dockBg={theme.dock}
+          />
         </View>
       </View>
 
-      <ZenFocusModal visible={zenOpen} onClose={() => setZenOpen(false)} />
+      {zenOpen && <ZenFocusModal visible onClose={handleCloseZen} />}
     </>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrapper: {

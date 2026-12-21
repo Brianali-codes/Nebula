@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -11,18 +11,17 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Line } from 'react-native-svg';
 import { Check, Crown, Lock, RotateCw, X } from 'lucide-react-native';
 import {
   AOD_FONT_OPTIONS,
   AOD_STYLES,
   DEFAULT_AOD_CONFIG,
   type AodConfig,
-  type AodStyleId,
   type AodStylePreset,
 } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
-import { DOT_MATRIX_FONT, resolveAodFontStyle } from './AodClockFace';
+import { resolveAodFontStyle } from './AodClockFace';
+import { StyleMiniSpecimen } from './AodSpecimens';
 import { AppText } from './AppText';
 import { haptics } from '../utils/haptics';
 
@@ -48,331 +47,8 @@ const DIM_LEVELS = [
   { label: 'Bright', value: 0.86 },
 ];
 
-/** Authentic miniature visual specimen rendered directly inside each style card */
-const StyleMiniSpecimen = React.memo(function StyleMiniSpecimen({
-  styleId,
-  accent,
-  active,
-  compact = false,
-}: {
-  styleId: AodStyleId;
-  accent: string;
-  active: boolean;
-  compact?: boolean;
-}) {
-  const digitColor = active ? '#ffffff' : '#d4d4d8';
-  const ringSz = compact ? 38 : 42;
-
-  switch (styleId) {
-    case 'minimal':
-      return (
-        <View style={styles.specCenter}>
-          <AppText
-            variant="h2"
-            color={digitColor}
-            style={[
-              resolveAodFontStyle('sans'),
-              { fontSize: compact ? 19 : 21, letterSpacing: -1 },
-            ]}
-          >
-            09:41
-          </AppText>
-          <View style={styles.specHairlineTrack}>
-            <View style={[styles.specHairlineFill, { backgroundColor: accent }]} />
-          </View>
-        </View>
-      );
-
-    case 'stacked':
-      return (
-        <View style={styles.specStackedRow}>
-          <View
-            style={[styles.specRail, { backgroundColor: accent, height: compact ? 24 : 28 }]}
-          />
-          <View style={{ alignItems: 'center' }}>
-            <AppText
-              variant="body"
-              color={digitColor}
-              style={[
-                resolveAodFontStyle('condensed'),
-                {
-                  fontSize: compact ? 14 : 16,
-                  lineHeight: compact ? 14 : 16,
-                  letterSpacing: -0.6,
-                },
-              ]}
-            >
-              09
-            </AppText>
-            <AppText
-              variant="body"
-              color={accent}
-              style={[
-                resolveAodFontStyle('condensed'),
-                {
-                  fontSize: compact ? 14 : 16,
-                  lineHeight: compact ? 14 : 16,
-                  letterSpacing: -0.6,
-                },
-              ]}
-            >
-              41
-            </AppText>
-          </View>
-        </View>
-      );
-
-    case 'retro_mono':
-      return (
-        <View style={styles.specInline}>
-          <AppText
-            variant="h3"
-            color={digitColor}
-            style={[
-              resolveAodFontStyle('mono'),
-              { fontSize: compact ? 16 : 18, letterSpacing: -0.5 },
-            ]}
-          >
-            09:41
-          </AppText>
-          <View
-            style={[
-              styles.specCursor,
-              { backgroundColor: accent, height: compact ? 13 : 15 },
-            ]}
-          />
-        </View>
-      );
-
-    case 'classic_serif':
-      return (
-        <View style={styles.specCenter}>
-          <AppText
-            variant="h2"
-            color={digitColor}
-            style={[
-              resolveAodFontStyle('serif'),
-              { fontSize: compact ? 19 : 21, letterSpacing: -0.4 },
-            ]}
-          >
-            09
-            <AppText variant="h2" color={accent} style={resolveAodFontStyle('serif')}>
-              :
-            </AppText>
-            41
-          </AppText>
-          <View style={styles.specSerifRule} />
-        </View>
-      );
-
-    case 'neon_pulse':
-      return (
-        <View style={[styles.specNeonPill, { borderColor: `${accent}AA` }]}>
-          <AppText
-            variant="h3"
-            color={accent}
-            style={[
-              resolveAodFontStyle('sans'),
-              {
-                fontSize: compact ? 16 : 17,
-                letterSpacing: -0.8,
-                textShadowColor: accent,
-                textShadowRadius: 8,
-              },
-            ]}
-          >
-            09:41
-          </AppText>
-        </View>
-      );
-
-    case 'cyber_matrix': {
-      const sample = '09:41';
-      const pitch = compact ? 2.7 : 3.0;
-      const dots: { key: string; cx: number; cy: number; fill: string; op: number }[] = [];
-      let x = 0;
-      sample.split('').forEach((ch, ci) => {
-        const g = DOT_MATRIX_FONT[ch] ?? DOT_MATRIX_FONT['0'];
-        for (let r = 0; r < g.length; r++) {
-          for (let c = 0; c < g[r].length; c++) {
-            const lit = g[r][c] === '1';
-            dots.push({
-              key: `${ci}-${r}-${c}`,
-              cx: (x + c + 0.5) * pitch,
-              cy: (r + 0.5) * pitch,
-              fill: lit ? (ch === ':' ? accent : digitColor) : '#ffffff',
-              op: lit ? 1 : 0.08,
-            });
-          }
-        }
-        x += g[0].length + 1.4;
-      });
-      const w = Math.ceil((x - 1.4) * pitch);
-      const h = Math.ceil(7 * pitch);
-      return (
-        <Svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-          {dots.map((d) => (
-            <Circle
-              key={d.key}
-              cx={d.cx}
-              cy={d.cy}
-              r={pitch * 0.36}
-              fill={d.fill}
-              opacity={d.op}
-            />
-          ))}
-        </Svg>
-      );
-    }
-
-    case 'horizon_split':
-      return (
-        <View style={styles.specCenter}>
-          <AppText
-            variant="h3"
-            color={digitColor}
-            style={[
-              resolveAodFontStyle('condensed'),
-              { fontSize: compact ? 17 : 18, letterSpacing: -0.8 },
-            ]}
-          >
-            09:41
-          </AppText>
-          <View style={styles.specWaveRow}>
-            {[4, 9, 6, 12, 8, 11, 5, 8, 4].map((h, i) => (
-              <View key={i} style={[styles.specWaveBar, { height: h, backgroundColor: accent }]} />
-            ))}
-          </View>
-        </View>
-      );
-
-    case 'halo_ring': {
-      const c = ringSz / 2;
-      const rOut = ringSz / 2 - 2;
-      return (
-        <View
-          style={{ width: ringSz, height: ringSz, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Svg width={ringSz} height={ringSz} style={StyleSheet.absoluteFill}>
-            {Array.from({ length: 12 }, (_, i) => {
-              const rad = ((i * 30 - 90) * Math.PI) / 180;
-              return (
-                <Line
-                  key={i}
-                  x1={c + (rOut - 3.2) * Math.cos(rad)}
-                  y1={c + (rOut - 3.2) * Math.sin(rad)}
-                  x2={c + rOut * Math.cos(rad)}
-                  y2={c + rOut * Math.sin(rad)}
-                  stroke={i === 2 ? accent : '#ffffff'}
-                  strokeWidth={i === 2 ? 2 : 1.1}
-                  strokeOpacity={i === 2 ? 1 : 0.35}
-                />
-              );
-            })}
-            <Circle
-              cx={c + rOut * Math.cos((-30 * Math.PI) / 180)}
-              cy={c + rOut * Math.sin((-30 * Math.PI) / 180)}
-              r={2}
-              fill={accent}
-            />
-          </Svg>
-          <AppText
-            variant="caption"
-            color={digitColor}
-            style={[
-              resolveAodFontStyle('sans'),
-              { fontSize: compact ? 9 : 10, letterSpacing: -0.3 },
-            ]}
-          >
-            09:41
-          </AppText>
-        </View>
-      );
-    }
-
-    case 'flip_desk':
-      return (
-        <View style={styles.specFlipRow}>
-          <View style={[styles.specFlipTile, compact && styles.specFlipTileCompact]}>
-            <View style={styles.specFlipLine} />
-            <AppText
-              variant="caption"
-              color={digitColor}
-              style={[
-                resolveAodFontStyle('condensed'),
-                { fontSize: compact ? 12 : 13, letterSpacing: 0 },
-              ]}
-            >
-              09
-            </AppText>
-          </View>
-          <AppText variant="caption" color={accent} style={{ fontSize: 12 }}>
-            :
-          </AppText>
-          <View style={[styles.specFlipTile, compact && styles.specFlipTileCompact]}>
-            <View style={styles.specFlipLine} />
-            <AppText
-              variant="caption"
-              color={digitColor}
-              style={[
-                resolveAodFontStyle('condensed'),
-                { fontSize: compact ? 12 : 13, letterSpacing: 0 },
-              ]}
-            >
-              41
-            </AppText>
-          </View>
-        </View>
-      );
-
-    case 'astral_dot': {
-      const c = ringSz / 2;
-      const rOut = ringSz / 2 - 2;
-      return (
-        <View
-          style={{ width: ringSz, height: ringSz, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Svg width={ringSz} height={ringSz} style={StyleSheet.absoluteFill}>
-            <Circle
-              cx={c}
-              cy={c}
-              r={rOut}
-              stroke={accent}
-              strokeWidth={1}
-              strokeDasharray="3 3"
-              strokeOpacity={0.55}
-              fill="none"
-            />
-            <Circle
-              cx={c}
-              cy={c}
-              r={rOut * 0.72}
-              stroke="#ffffff"
-              strokeWidth={0.8}
-              strokeOpacity={0.2}
-              fill="none"
-            />
-            <Circle cx={c + rOut * 0.7} cy={c - rOut * 0.7} r={2.2} fill={accent} />
-            <Circle cx={c - rOut * 0.65} cy={c + rOut * 0.35} r={1.4} fill="#ffffff" />
-          </Svg>
-          <AppText
-            variant="caption"
-            color={digitColor}
-            style={[
-              resolveAodFontStyle('serif'),
-              { fontSize: compact ? 9 : 10, letterSpacing: -0.2 },
-            ]}
-          >
-            09:41
-          </AppText>
-        </View>
-      );
-    }
-
-    default:
-      return null;
-  }
-});
+const FREE_STYLES = AOD_STYLES.filter((s) => !s.supporterOnly);
+const PRO_STYLES = AOD_STYLES.filter((s) => s.supporterOnly);
 
 function MiniToggle({
   label,
@@ -435,8 +111,23 @@ export function AodCustomizerModal({
   const { prefs, theme, dominantAccent, updatePrefs } = useMixer();
   const isSupporter = Boolean(prefs.supporterTier);
 
-  const aod: AodConfig = { ...DEFAULT_AOD_CONFIG, ...(prefs.aod ?? {}) };
+  const aod: AodConfig = useMemo(
+    () => ({ ...DEFAULT_AOD_CONFIG, ...(prefs.aod ?? {}) }),
+    [prefs.aod]
+  );
+
+  const [styleTab, setStyleTab] = useState<'free' | 'pro'>(() => {
+    const activePreset = AOD_STYLES.find((s) => s.id === aod.styleId);
+    return activePreset?.supporterOnly ? 'pro' : 'free';
+  });
+
   const slideAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    const activePreset = AOD_STYLES.find((s) => s.id === aod.styleId);
+    setStyleTab(activePreset?.supporterOnly ? 'pro' : 'free');
+  }, [visible]);
 
   useEffect(() => {
     if (!asOverlay) return;
@@ -456,7 +147,6 @@ export function AodCustomizerModal({
   const vpW = viewportWidth ?? winW;
   const vpH = viewportHeight ?? winH;
 
-  // Landscape = docked right-hand side drawer; Portrait = bottom sheet
   const isLandscapeDrawer = asOverlay && isLandscape;
 
   const panelWidth = isLandscapeDrawer
@@ -467,12 +157,10 @@ export function AodCustomizerModal({
     ? vpH
     : Math.max(300, Math.round(vpH * (asOverlay ? 0.56 : 0.78)));
 
-  // Exact horizontal padding (clears camera notch on right edge in rotated landscape)
   const padLeft = 16;
   const padRight = isLandscapeDrawer ? Math.max(insets.top, 16) : 16;
   const innerWidth = Math.max(200, panelWidth - padLeft - padRight - 2);
 
-  // Exact pixel card & font-tile widths
   const gridGap = 8;
   const styleCardWidth = Math.floor((innerWidth - gridGap) / 2);
   const useTwoRowFonts = innerWidth < 310;
@@ -485,8 +173,7 @@ export function AodCustomizerModal({
     updatePrefs({ aod: { ...aod, ...patch } });
   };
 
-  const freeStyles = AOD_STYLES.filter((s) => !s.supporterOnly);
-  const proStyles = AOD_STYLES.filter((s) => s.supporterOnly);
+  const visibleStyles = styleTab === 'free' ? FREE_STYLES : PRO_STYLES;
 
   const selectStyle = (preset: AodStylePreset) => {
     if (preset.supporterOnly && !isSupporter) {
@@ -623,24 +310,59 @@ export function AodCustomizerModal({
           },
         ]}
       >
-        {/* 4 Free Default Screens */}
+        {/* Default / Pro Filter Tabs */}
         <View style={styles.section}>
-          <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            DEFAULT STYLES ({freeStyles.length})
-          </AppText>
-          <View style={styles.grid}>{freeStyles.map(renderStyleCard)}</View>
-        </View>
+          <View style={styles.tabBarRow}>
+            <View style={styles.tabSwitch}>
+              <Pressable
+                onPress={() => {
+                  haptics.tick();
+                  setStyleTab('free');
+                }}
+                style={[
+                  styles.tabBtn,
+                  styleTab === 'free' && {
+                    backgroundColor: `${dominantAccent}22`,
+                    borderColor: `${dominantAccent}66`,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  weight="bold"
+                  color={styleTab === 'free' ? '#ffffff' : '#a1a1aa'}
+                  style={{ fontSize: 11.5 }}
+                >
+                  Default ({FREE_STYLES.length})
+                </AppText>
+              </Pressable>
 
-        {/* 6 Premium Supporter Screens */}
-        <View style={styles.section}>
-          <View style={styles.proHeader}>
-            <View style={styles.proHeaderLeft}>
-              <Crown size={12} color="#FACC15" />
-              <AppText variant="eyebrow" color="#FACC15" style={styles.sectionLabel}>
-                SUPPORTER PRO ({proStyles.length})
-              </AppText>
+              <Pressable
+                onPress={() => {
+                  haptics.tick();
+                  setStyleTab('pro');
+                }}
+                style={[
+                  styles.tabBtn,
+                  styleTab === 'pro' && {
+                    backgroundColor: 'rgba(250,204,21,0.16)',
+                    borderColor: 'rgba(250,204,21,0.55)',
+                  },
+                ]}
+              >
+                <Crown size={11} color={styleTab === 'pro' ? '#FACC15' : '#a1a1aa'} />
+                <AppText
+                  variant="caption"
+                  weight="bold"
+                  color={styleTab === 'pro' ? '#FACC15' : '#a1a1aa'}
+                  style={{ fontSize: 11.5 }}
+                >
+                  Pro ({PRO_STYLES.length})
+                </AppText>
+              </Pressable>
             </View>
-            {!isSupporter && (
+
+            {styleTab === 'pro' && !isSupporter && (
               <Pressable
                 onPress={() => {
                   haptics.tick();
@@ -655,7 +377,8 @@ export function AodCustomizerModal({
               </Pressable>
             )}
           </View>
-          <View style={styles.grid}>{proStyles.map(renderStyleCard)}</View>
+
+          <View style={styles.grid}>{visibleStyles.map(renderStyleCard)}</View>
         </View>
 
         {/* Clock Font Picker */}
@@ -803,7 +526,7 @@ export function AodCustomizerModal({
     </View>
   );
 
-  // Landscape: docked right-side pane inside ZenFocusModal's 2-column split row (never overlaps preview)
+  // Landscape: docked right-side pane inside ZenFocusModal's 2-column split row
   if (isLandscapeDrawer) {
     return (
       <Animated.View
@@ -828,7 +551,7 @@ export function AodCustomizerModal({
     );
   }
 
-  // Portrait: bottom sheet overlay (unchanged)
+  // Portrait: bottom sheet overlay
   if (asOverlay) {
     return (
       <View pointerEvents="box-none" style={styles.overlayRootPortrait}>
@@ -940,19 +663,32 @@ const styles = StyleSheet.create({
     fontSize: 10,
     letterSpacing: 1.2,
   },
-  proHeader: {
+  tabBarRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
-  proHeaderLeft: {
+  tabSwitch: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  tabBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   unlockPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 99,
     backgroundColor: '#FACC15',
   },
@@ -996,91 +732,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
     paddingBottom: 1,
   },
-
-  // Mini specimen styles
-  specCenter: {
-    alignItems: 'center',
-    gap: 3,
-  },
-  specInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  specHairlineTrack: {
-    width: 32,
-    height: 2,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    overflow: 'hidden',
-  },
-  specHairlineFill: {
-    width: '65%',
-    height: '100%',
-  },
-  specStackedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  specRail: {
-    width: 2.5,
-    borderRadius: 99,
-  },
-  specCursor: {
-    width: 3.5,
-    borderRadius: 1,
-  },
-  specSerifRule: {
-    width: 26,
-    height: 1,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-  },
-  specNeonPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 9,
-    borderWidth: 1,
-  },
-  specWaveRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 2.5,
-    height: 13,
-  },
-  specWaveBar: {
-    width: 2,
-    borderRadius: 99,
-  },
-  specFlipRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  specFlipTile: {
-    width: 26,
-    height: 32,
-    borderRadius: 6,
-    backgroundColor: '#141418',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  specFlipTileCompact: {
-    width: 23,
-    height: 28,
-  },
-  specFlipLine: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: '#000000',
-    zIndex: 3,
-  },
-
   fontGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
