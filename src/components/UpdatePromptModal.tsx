@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ArrowUpRight, Sparkles, X } from 'lucide-react-native';
 import { useMixer } from '../context/MixerContext';
+import { useT } from '../i18n';
 import { AppText } from './AppText';
 import { haptics } from '../utils/haptics';
 import {
@@ -12,6 +13,7 @@ import {
 
 export function UpdatePromptModal() {
   const { theme, dominantAccent, isHydrated, prefs } = useMixer();
+  const { t } = useT();
   const [update, setUpdate] = useState<AppUpdateInfo | null>(null);
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export function UpdatePromptModal() {
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <AppText variant="h2" color="#ffffff">
-                  Update Available
+                  {t('update.available')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
                   v{update.currentVersion} → v{update.latestVersion}
@@ -89,7 +91,7 @@ export function UpdatePromptModal() {
               <Pressable
                 onPress={handleDismiss}
                 style={styles.closeBtn}
-                accessibilityLabel="Close update prompt"
+                accessibilityLabel={t('common.close')}
               >
                 <X size={17} color="#e4e4e7" />
               </Pressable>
@@ -98,7 +100,7 @@ export function UpdatePromptModal() {
 
           <View style={styles.changelogWrap}>
             <AppText variant="eyebrow" color="#71717a" style={styles.eyebrow}>
-              WHAT&apos;S NEW IN V{update.latestVersion}
+              {t('update.whatsNew', { version: update.latestVersion })}
             </AppText>
             <ScrollView
               style={styles.changelogScroll}
@@ -126,7 +128,7 @@ export function UpdatePromptModal() {
               ]}
             >
               <AppText variant="body" weight="extraBold" color="#0D0D0F">
-                Update to v{update.latestVersion}
+                {t('update.updateTo', { version: update.latestVersion })}
               </AppText>
               <ArrowUpRight size={17} color="#0D0D0F" strokeWidth={2.5} />
             </Pressable>
@@ -135,12 +137,12 @@ export function UpdatePromptModal() {
               <View style={styles.secondaryRow}>
                 <Pressable onPress={handleDismiss} style={styles.textBtn}>
                   <AppText variant="caption" weight="bold" color="#a1a1aa">
-                    Later
+                    {t('update.later')}
                   </AppText>
                 </Pressable>
                 <Pressable onPress={handleSkipVersion} style={styles.textBtn}>
                   <AppText variant="caption" weight="semiBold" color="#71717a">
-                    Skip v{update.latestVersion}
+                    {t('update.skip', { version: update.latestVersion })}
                   </AppText>
                 </Pressable>
               </View>

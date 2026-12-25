@@ -55,6 +55,7 @@ import {
 } from '../components/TactileFader';
 import { NebulaLogo } from '../components/NebulaLogo';
 import { AppText } from '../components/AppText';
+import { useT } from '../i18n';
 import { haptics } from '../utils/haptics';
 import {
   CUSTOM_ACCENT_SWATCHES,
@@ -175,6 +176,7 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
   onDeleteCustom?: (track: TrackMeta) => void;
   onDragStateChange: (dragging: boolean) => void;
 }) {
+  const { t } = useT();
   const [isDragging, setIsDragging] = useState(false);
   const [draftVol, setDraftVol] = useState<number | null>(null);
 
@@ -354,11 +356,6 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
           styles.bentoTop,
           pressed && !isDragging && { opacity: 0.82 },
         ]}
-        accessibilityLabel={
-          locked
-            ? `${track.name}. Locked Supporter ASMR track.`
-            : `${track.name}. Tap to toggle, drag left or right to adjust volume, long press to solo.`
-        }
       >
         <View
           style={[
@@ -417,7 +414,7 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
             color={track.accent}
             style={styles.statusCaps}
           >
-            SOLO
+            {t('mixer.solo').toUpperCase()}
           </AppText>
         ) : (
           <View style={styles.bentoPctCluster}>
@@ -427,7 +424,7 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
               color={active ? '#ffffff' : '#52525b'}
               style={styles.bentoPct}
             >
-              {active ? `${Math.round(displayVol * 100)}%` : 'OFF'}
+              {active ? `${Math.round(displayVol * 100)}%` : t('mixer.off')}
             </AppText>
           </View>
         )}
@@ -458,7 +455,6 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
             }}
             hitSlop={8}
             style={styles.starBtn}
-            accessibilityLabel={`Delete ${track.name}`}
           >
             <Trash2 size={13} color="#71717a" />
           </Pressable>
@@ -471,9 +467,6 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
           }}
           hitSlop={8}
           style={styles.starBtn}
-          accessibilityLabel={
-            isFavorite ? `Remove ${track.name} from favorites` : `Pin ${track.name} to favorites`
-          }
         >
           <Star
             size={14}
@@ -497,22 +490,19 @@ const BentoSoundTile = React.memo(function BentoSoundTile({
             },
             pressed && { opacity: 0.8 },
           ]}
-          accessibilityLabel={
-            isPreviewing ? `Stop previewing ${track.name}` : `Preview ${track.name} for 5 seconds`
-          }
         >
           {isPreviewing ? (
             <>
               <Square size={10} color={track.accent} fill={track.accent} />
               <AppText variant="caption" weight="bold" color={track.accent} style={{ fontSize: 10 }}>
-                Stop Preview
+                {t('mixer.stopPreview')}
               </AppText>
             </>
           ) : (
             <>
               <Play size={10} color="#FACC15" fill="#FACC15" />
               <AppText variant="caption" weight="bold" color="#FACC15" style={{ fontSize: 10 }}>
-                Preview 5s
+                {t('mixer.preview5s')}
               </AppText>
             </>
           )}
@@ -554,6 +544,7 @@ const VerticalPillarColumn = React.memo(function VerticalPillarColumn({
   onPreviewToggle: (id: TrackId) => void;
   onDragStateChange: (dragging: boolean) => void;
 }) {
+  const { t } = useT();
   const lastNonZeroRef = useRef(0.55);
   if (volume > 0.05) lastNonZeroRef.current = volume;
   const active = !locked && volume > 0.01;
@@ -583,14 +574,14 @@ const VerticalPillarColumn = React.memo(function VerticalPillarColumn({
             <>
               <EqualizerBars active color={track.accent} />
               <AppText variant="eyebrow" color={track.accent} style={{ fontSize: 9 }}>
-                STOP
+                {t('mixer.stop')}
               </AppText>
             </>
           ) : (
             <>
               <Lock size={16} color="#FACC15" />
               <AppText variant="eyebrow" color="#FACC15" style={{ fontSize: 9 }}>
-                5S TRY
+                {t('mixer.try5s')}
               </AppText>
             </>
           )}
@@ -641,12 +632,14 @@ export function MixerScreen() {
   const navigation = useNavigation();
   const isFocused = useIsFocused();
   const { width } = useWindowDimensions();
+  const { t } = useT();
   const {
     isPlaying,
     mix,
     allPresets,
     activePreset,
     dominantAccent,
+    allTracks: contextTracks,
     prefs,
     theme,
     togglePlay,
@@ -744,31 +737,36 @@ export function MixerScreen() {
     [storedCustoms]
   );
 
+  const builtInTracks = useMemo(
+    () => contextTracks.filter((tr) => !tr.isCustom),
+    [contextTracks]
+  );
+
   const allTracks = useMemo(
-    () => [...customTracks, ...TRACKS],
-    [customTracks]
+    () => [...customTracks, ...builtInTracks],
+    [customTracks, builtInTracks]
   );
 
   const activeTracks = useMemo(
-    () => allTracks.filter((t) => (mix[t.id] ?? 0) > 0.01),
+    () => allTracks.filter((tr) => (mix[tr.id] ?? 0) > 0.01),
     [allTracks, mix]
   );
 
   const favoriteSet = useMemo(() => new Set<TrackId>(favoriteIds), [favoriteIds]);
 
   const ambientCount = useMemo(
-    () => allTracks.filter((t) => t.category === 'ambient').length,
+    () => allTracks.filter((tr) => tr.category === 'ambient').length,
     [allTracks]
   );
   const asmrCount = useMemo(
-    () => allTracks.filter((t) => t.category === 'asmr').length,
+    () => allTracks.filter((tr) => tr.category === 'asmr').length,
     [allTracks]
   );
 
   const asmrSubCounts = useMemo(() => {
     const counts = { mouth: 0, tingles: 0, cozy: 0, uploads: 0 };
-    allTracks.forEach((t) => {
-      if (t.category === 'asmr') counts[getAsmrSubGroup(t)] += 1;
+    allTracks.forEach((tr) => {
+      if (tr.category === 'asmr') counts[getAsmrSubGroup(tr)] += 1;
     });
     return counts;
   }, [allTracks]);
@@ -778,26 +776,26 @@ export function MixerScreen() {
     let list = allTracks;
 
     if (layerFilter === 'active') {
-      list = list.filter((t) => (mix[t.id] ?? 0) > 0.01);
+      list = list.filter((tr) => (mix[tr.id] ?? 0) > 0.01);
     } else if (layerFilter === 'favorites') {
-      list = list.filter((t) => favoriteSet.has(t.id));
+      list = list.filter((tr) => favoriteSet.has(tr.id));
     } else if (layerFilter === 'custom') {
-      list = list.filter((t) => Boolean(t.isCustom));
+      list = list.filter((tr) => Boolean(tr.isCustom));
     } else if (layerFilter === 'ambient') {
-      list = list.filter((t) => t.category === 'ambient');
+      list = list.filter((tr) => tr.category === 'ambient');
     } else if (layerFilter === 'asmr') {
-      list = list.filter((t) => t.category === 'asmr');
+      list = list.filter((tr) => tr.category === 'asmr');
       if (asmrSubFilter !== 'all') {
-        list = list.filter((t) => getAsmrSubGroup(t) === asmrSubFilter);
+        list = list.filter((tr) => getAsmrSubGroup(tr) === asmrSubFilter);
       }
     }
 
     if (q) {
       list = list.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          t.subtitle.toLowerCase().includes(q) ||
-          t.id.toLowerCase().includes(q)
+        (tr) =>
+          tr.name.toLowerCase().includes(q) ||
+          tr.subtitle.toLowerCase().includes(q) ||
+          tr.id.toLowerCase().includes(q)
       );
     }
 
@@ -805,9 +803,9 @@ export function MixerScreen() {
     if (favoriteSet.size > 0 && layerFilter !== 'favorites') {
       const favs: TrackMeta[] = [];
       const rest: TrackMeta[] = [];
-      for (const t of list) {
-        if (favoriteSet.has(t.id)) favs.push(t);
-        else rest.push(t);
+      for (const tr of list) {
+        if (favoriteSet.has(tr.id)) favs.push(tr);
+        else rest.push(tr);
       }
       return [...favs, ...rest];
     }
@@ -929,13 +927,13 @@ export function MixerScreen() {
         setUploadName(formatFilenameToTitle(picked.name));
       }
     } catch {
-      setUploadError('Could not open file picker. Make sure audio files are accessible.');
+      setUploadError(t('mixer.errPick'));
     }
   };
 
   const handleSaveUpload = async () => {
     if (!pickedFile) {
-      setUploadError('Choose an audio file first.');
+      setUploadError(t('mixer.errNoFile'));
       return;
     }
     setUploadBusy(true);
@@ -961,9 +959,9 @@ export function MixerScreen() {
       setUploadName('');
       setLayerFilter('custom');
       haptics.medium();
-      showQuickToast('Uploaded');
+      showQuickToast(t('mixer.uploaded'));
     } catch {
-      setUploadError('Failed to save audio file. Try a standard .m4a, .mp3, or .wav file.');
+      setUploadError(t('mixer.errSave'));
     } finally {
       setUploadBusy(false);
     }
@@ -986,9 +984,9 @@ export function MixerScreen() {
         preSoloMixRef.current = null;
       }
       haptics.light();
-      showQuickToast('Removed');
+      showQuickToast(t('mixer.removed'));
     },
-    [setTrackVolume, showQuickToast]
+    [setTrackVolume, showQuickToast, t]
   );
 
   const handleDeleteCustom = useCallback(
@@ -998,19 +996,19 @@ export function MixerScreen() {
         return;
       }
       Alert.alert(
-        'Remove Uploaded Sound?',
-        `Delete "${track.name}" from Nebula? Your original file in device storage won't be affected.`,
+        t('mixer.deleteTitle'),
+        t('mixer.deleteBody', { name: track.name }),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: 'Delete',
+            text: t('mixer.deleteConfirm'),
             style: 'destructive',
             onPress: () => executeDeleteCustom(track.id),
           },
         ]
       );
     },
-    [executeDeleteCustom]
+    [executeDeleteCustom, t]
   );
 
   const handleSave = async () => {
@@ -1019,7 +1017,7 @@ export function MixerScreen() {
     await saveCustomPreset(sceneName);
     setSceneName('');
     setShowSave(false);
-    showQuickToast('Saved');
+    showQuickToast(t('mixer.saved'));
   };
 
   const handleClear = () => {
@@ -1029,9 +1027,8 @@ export function MixerScreen() {
     preSoloMixRef.current = null;
     setUndoMix({ ...mix });
     clearMix();
-    // Also mute any active custom tracks
-    customTracks.forEach((t) => {
-      if ((mix[t.id] ?? 0) > 0) setTrackVolume(t.id, 0);
+    customTracks.forEach((tr) => {
+      if ((mix[tr.id] ?? 0) > 0) setTrackVolume(tr.id, 0);
     });
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
     undoTimerRef.current = setTimeout(() => setUndoMix(null), 6000);
@@ -1060,8 +1057,8 @@ export function MixerScreen() {
       }
       const targetLevel = (currentMix[id] ?? 0) > 0.05 ? currentMix[id] : 0.65;
       const clearedAll: Record<string, number> = { ...EMPTY_MIX };
-      customTracks.forEach((t) => {
-        clearedAll[t.id] = 0;
+      customTracks.forEach((tr) => {
+        clearedAll[tr.id] = 0;
       });
       clearedAll[id] = targetLevel;
       applyMix(clearedAll as Partial<MixState>);
@@ -1086,12 +1083,14 @@ export function MixerScreen() {
   );
 
   const heroStatusLabel = soloTrackId
-    ? 'Solo'
+    ? t('mixer.solo')
     : activeTracks.length === 0
-      ? 'Silent'
+      ? t('mixer.silent')
       : isPlaying
-        ? `${activeTracks.length} Playing${breatheEnabled ? ' · Breathe' : ''}`
-        : `${activeTracks.length} Paused`;
+        ? `${t('mixer.playingCount', { count: activeTracks.length })}${
+            breatheEnabled ? ` · ${t('mixer.breathe')}` : ''
+          }`
+        : t('mixer.pausedCount', { count: activeTracks.length });
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -1151,7 +1150,6 @@ export function MixerScreen() {
                 },
                 pressed && { transform: [{ scale: 0.93 }] },
               ]}
-              accessibilityLabel="Upload your own ASMR sound file"
             >
               <Upload
                 size={16}
@@ -1172,7 +1170,6 @@ export function MixerScreen() {
                 { backgroundColor: theme.card },
                 pressed && { transform: [{ scale: 0.93 }] },
               ]}
-              accessibilityLabel="Shuffle ambient mix"
             >
               <Shuffle size={16} color="#e4e4e7" />
             </Pressable>
@@ -1190,7 +1187,6 @@ export function MixerScreen() {
                 },
                 pressed && { transform: [{ scale: 0.93 }] },
               ]}
-              accessibilityLabel="Save current mix as scene"
             >
               {showSave ? (
                 <X size={16} color={dominantAccent} />
@@ -1207,7 +1203,7 @@ export function MixerScreen() {
             <TextInput
               value={sceneName}
               onChangeText={setSceneName}
-              placeholder="Name this scene..."
+              placeholder={t('mixer.nameScenePlaceholder')}
               placeholderTextColor="#71717a"
               style={[styles.input, { backgroundColor: theme.card }]}
               returnKeyType="done"
@@ -1219,7 +1215,7 @@ export function MixerScreen() {
               style={[styles.saveConfirmBtn, { backgroundColor: dominantAccent }]}
             >
               <AppText variant="body" weight="bold" color="#0D0D0F">
-                Save
+                {t('common.save')}
               </AppText>
             </Pressable>
           </View>
@@ -1358,7 +1354,7 @@ export function MixerScreen() {
                 },
                 pressed && { transform: [{ scale: 0.92 }] },
               ]}
-              accessibilityLabel={isPlaying ? 'Pause mix' : 'Play mix'}
+              accessibilityLabel={isPlaying ? t('dock.pauseMix') : t('dock.playMix')}
             >
               {isPlaying ? (
                 <Pause size={18} color="#0D0D0F" fill="#0D0D0F" />
@@ -1373,13 +1369,13 @@ export function MixerScreen() {
               {activePreset
                 ? activePreset.name
                 : activeTracks.length
-                  ? 'Custom Mix'
-                  : 'Silent Room'}
+                  ? t('mixer.customMix')
+                  : t('mixer.silentRoom')}
             </AppText>
 
             {activeTracks.length > 0 && (
               <AppText variant="caption" color="#a1a1aa" numberOfLines={1}>
-                {activeTracks.map((t) => t.name).join(' · ')}
+                {activeTracks.map((tr) => tr.name).join(' · ')}
               </AppText>
             )}
 
@@ -1387,14 +1383,14 @@ export function MixerScreen() {
               {activeTracks.length === 0 ? (
                 <View style={styles.spectrumEmpty} />
               ) : (
-                activeTracks.map((t) => (
+                activeTracks.map((tr) => (
                   <View
-                    key={t.id}
+                    key={tr.id}
                     style={[
                       styles.spectrumSeg,
                       {
-                        flex: Math.max(0.08, mix[t.id] ?? 0.08),
-                        backgroundColor: t.accent,
+                        flex: Math.max(0.08, mix[tr.id] ?? 0.08),
+                        backgroundColor: tr.accent,
                         opacity: isPlaying ? 0.95 : 0.45,
                       },
                     ]}
@@ -1411,7 +1407,7 @@ export function MixerScreen() {
             <View style={styles.unlockBannerLeft}>
               <Crown size={15} color="#FACC15" />
               <AppText variant="caption" weight="semiBold" color="#f4f4f5" style={{ flex: 1 }}>
-                Unlock all 34 ASMR tracks, Pro AODs & 11 Themes in Settings.
+                {t('mixer.unlockBanner', { count: asmrCount })}
               </AppText>
             </View>
             <Pressable
@@ -1425,7 +1421,7 @@ export function MixerScreen() {
               style={styles.unlockCtaBtn}
             >
               <AppText variant="caption" weight="extraBold" color="#0D0D0F" style={{ fontSize: 11 }}>
-                Unlock
+                {t('mixer.unlock')}
               </AppText>
             </Pressable>
           </View>
@@ -1434,7 +1430,7 @@ export function MixerScreen() {
         {/* Section Toolbar */}
         <View style={styles.sectionToolbar}>
           <AppText variant="eyebrow" color="#71717a">
-            SOUNDS
+            {t('mixer.sounds')}
           </AppText>
 
           <View style={styles.toolbarRight}>
@@ -1447,7 +1443,6 @@ export function MixerScreen() {
                   backgroundColor: `${dominantAccent}1E`,
                 },
               ]}
-              accessibilityLabel="Toggle organic breathe volume drift"
             >
               <Waves size={12} color={breatheEnabled ? dominantAccent : '#a1a1aa'} />
               <AppText
@@ -1456,7 +1451,7 @@ export function MixerScreen() {
                 color={breatheEnabled ? dominantAccent : '#a1a1aa'}
                 style={styles.microText}
               >
-                Breathe
+                {t('mixer.breathe')}
               </AppText>
             </Pressable>
 
@@ -1475,7 +1470,7 @@ export function MixerScreen() {
                   color={dominantAccent}
                   style={styles.microText}
                 >
-                  Undo
+                  {t('mixer.undo')}
                 </AppText>
               </Pressable>
             ) : (
@@ -1487,7 +1482,7 @@ export function MixerScreen() {
                   color="#a1a1aa"
                   style={styles.microText}
                 >
-                  Clear
+                  {t('mixer.clear')}
                 </AppText>
               </Pressable>
             )}
@@ -1509,7 +1504,7 @@ export function MixerScreen() {
                   color={dominantAccent}
                   style={styles.microText}
                 >
-                  Exit Solo
+                  {t('mixer.exitSolo')}
                 </AppText>
               </Pressable>
             )}
@@ -1524,7 +1519,6 @@ export function MixerScreen() {
                   styles.modeToggleBtn,
                   viewMode === 'bento' && { backgroundColor: 'rgba(255,255,255,0.12)' },
                 ]}
-                accessibilityLabel="Bento card view"
               >
                 <LayoutGrid size={13} color={viewMode === 'bento' ? '#ffffff' : '#71717a'} />
               </Pressable>
@@ -1537,7 +1531,6 @@ export function MixerScreen() {
                   styles.modeToggleBtn,
                   viewMode === 'pillars' && { backgroundColor: 'rgba(255,255,255,0.12)' },
                 ]}
-                accessibilityLabel="Vertical pillar sliders view"
               >
                 <Columns3 size={13} color={viewMode === 'pillars' ? '#ffffff' : '#71717a'} />
               </Pressable>
@@ -1551,7 +1544,7 @@ export function MixerScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder={`Search ${allTracks.length} sounds (rain, kisses, purr...)`}
+            placeholder={t('mixer.searchPlaceholder', { count: allTracks.length })}
             placeholderTextColor="#71717a"
             style={styles.searchInput}
             returnKeyType="search"
@@ -1564,7 +1557,6 @@ export function MixerScreen() {
                 setSearchQuery('');
               }}
               hitSlop={8}
-              accessibilityLabel="Clear search"
             >
               <X size={14} color="#a1a1aa" />
             </Pressable>
@@ -1579,12 +1571,12 @@ export function MixerScreen() {
         >
           {(
             [
-              { id: 'all', label: `All (${allTracks.length})` },
-              { id: 'active', label: `Active (${activeTracks.length})` },
-              { id: 'favorites', label: `Favorites (${favoriteIds.length})` },
-              { id: 'custom', label: `My Uploads (${customTracks.length})` },
-              { id: 'ambient', label: `Ambient (${ambientCount})` },
-              { id: 'asmr', label: `ASMR Pack (${asmrCount})` },
+              { id: 'all', label: t('mixer.filterAll', { count: allTracks.length }) },
+              { id: 'active', label: t('mixer.filterActive', { count: activeTracks.length }) },
+              { id: 'favorites', label: t('mixer.filterFavorites', { count: favoriteIds.length }) },
+              { id: 'custom', label: t('mixer.filterCustom', { count: customTracks.length }) },
+              { id: 'ambient', label: t('mixer.filterAmbient', { count: ambientCount }) },
+              { id: 'asmr', label: t('mixer.filterAsmr', { count: asmrCount }) },
             ] as const
           ).map((tab) => {
             const selected = layerFilter === tab.id;
@@ -1644,13 +1636,18 @@ export function MixerScreen() {
           >
             {(
               [
-                { id: 'all', label: `All ASMR (${asmrCount})` },
+                { id: 'all', label: t('mixer.asmrAll', { count: asmrCount }) },
                 ...(asmrSubCounts.uploads > 0
-                  ? [{ id: 'uploads' as const, label: `My Uploads (${asmrSubCounts.uploads})` }]
+                  ? [
+                      {
+                        id: 'uploads' as const,
+                        label: t('mixer.filterCustom', { count: asmrSubCounts.uploads }),
+                      },
+                    ]
                   : []),
-                { id: 'mouth', label: `Mouth & Ears (${asmrSubCounts.mouth})` },
-                { id: 'tingles', label: `Tingles & Taps (${asmrSubCounts.tingles})` },
-                { id: 'cozy', label: `Cozy & Desk (${asmrSubCounts.cozy})` },
+                { id: 'mouth', label: t('mixer.asmrMouth', { count: asmrSubCounts.mouth }) },
+                { id: 'tingles', label: t('mixer.asmrTingles', { count: asmrSubCounts.tingles }) },
+                { id: 'cozy', label: t('mixer.asmrCozy', { count: asmrSubCounts.cozy }) },
               ] as const
             ).map((sub) => {
               const selected = asmrSubFilter === sub.id;
@@ -1688,12 +1685,12 @@ export function MixerScreen() {
           <View style={[styles.emptyStateCard, { backgroundColor: theme.card }]}>
             <AppText variant="body" weight="bold" color="#e4e4e7">
               {searchQuery.trim()
-                ? `No sounds match "${searchQuery.trim()}"`
+                ? t('mixer.emptySearch', { query: searchQuery.trim() })
                 : layerFilter === 'custom'
-                  ? 'No uploaded sounds yet'
+                  ? t('mixer.emptyUploads')
                   : layerFilter === 'favorites'
-                    ? 'Tap the star on any sound to pin it here'
-                    : 'No active sounds'}
+                    ? t('mixer.emptyFavorites')
+                    : t('mixer.emptyActive')}
             </AppText>
             {layerFilter === 'custom' && (
               <Pressable
@@ -1702,7 +1699,7 @@ export function MixerScreen() {
               >
                 <Upload size={14} color="#0D0D0F" strokeWidth={2.4} />
                 <AppText variant="caption" weight="extraBold" color="#0D0D0F">
-                  Upload ASMR Audio
+                  {t('mixer.uploadCta')}
                 </AppText>
               </Pressable>
             )}
@@ -1777,12 +1774,12 @@ export function MixerScreen() {
                 <View style={[styles.modalIconBox, { backgroundColor: `${dominantAccent}20` }]}>
                   <Upload size={16} color={dominantAccent} />
                 </View>
-                <View>
+                <View style={{ flex: 1 }}>
                   <AppText variant="h3" color="#ffffff">
-                    Upload Custom Sound
+                    {t('mixer.uploadTitle')}
                   </AppText>
                   <AppText variant="caption" color="#a1a1aa" style={{ fontSize: 11 }}>
-                    Layer your own .m4a, .mp3, or .wav loops offline
+                    {t('mixer.uploadSubtitle')}
                   </AppText>
                 </View>
               </View>
@@ -1790,7 +1787,7 @@ export function MixerScreen() {
               <Pressable
                 onPress={() => setUploadModalOpen(false)}
                 style={styles.modalCloseBtn}
-                accessibilityLabel="Close upload modal"
+                accessibilityLabel={t('common.close')}
               >
                 <X size={16} color="#a1a1aa" />
               </Pressable>
@@ -1801,7 +1798,10 @@ export function MixerScreen() {
               onPress={handlePickAudio}
               style={({ pressed }) => [
                 styles.filePickerBox,
-                pickedFile && { borderColor: `${dominantAccent}66`, backgroundColor: `${dominantAccent}10` },
+                pickedFile && {
+                  borderColor: `${dominantAccent}66`,
+                  backgroundColor: `${dominantAccent}10`,
+                },
                 pressed && { opacity: 0.82 },
               ]}
             >
@@ -1813,12 +1813,10 @@ export function MixerScreen() {
                   color={pickedFile ? '#ffffff' : '#e4e4e7'}
                   numberOfLines={1}
                 >
-                  {pickedFile ? pickedFile.name : 'Tap to choose an audio file'}
+                  {pickedFile ? pickedFile.name : t('mixer.pickFile')}
                 </AppText>
                 <AppText variant="caption" color="#71717a" style={{ fontSize: 11 }}>
-                  {pickedFile
-                    ? 'Tap to pick a different file'
-                    : 'Supports .m4a, .mp3, .wav, .ogg, .aac'}
+                  {pickedFile ? t('mixer.pickFileOther') : t('mixer.pickFileFormats')}
                 </AppText>
               </View>
             </Pressable>
@@ -1826,12 +1824,12 @@ export function MixerScreen() {
             {/* Track Name Input */}
             <View style={styles.fieldGroup}>
               <AppText variant="eyebrow" color="#71717a" style={{ fontSize: 10 }}>
-                SOUND NAME
+                {t('mixer.soundName')}
               </AppText>
               <TextInput
                 value={uploadName}
                 onChangeText={setUploadName}
-                placeholder="e.g. Soft Whisper Loop"
+                placeholder={t('mixer.soundNamePlaceholder')}
                 placeholderTextColor="#71717a"
                 style={[styles.input, { backgroundColor: 'rgba(255,255,255,0.04)' }]}
                 maxLength={32}
@@ -1841,7 +1839,7 @@ export function MixerScreen() {
             {/* Category Selector */}
             <View style={styles.fieldGroup}>
               <AppText variant="eyebrow" color="#71717a" style={{ fontSize: 10 }}>
-                CATEGORY
+                {t('mixer.category')}
               </AppText>
               <View style={styles.catToggleRow}>
                 {(['asmr', 'ambient'] as const).map((cat) => {
@@ -1866,7 +1864,7 @@ export function MixerScreen() {
                         weight="bold"
                         color={selected ? '#ffffff' : '#a1a1aa'}
                       >
-                        {cat === 'asmr' ? 'ASMR' : 'Ambient'}
+                        {cat === 'asmr' ? 'ASMR' : t('mixer.catAmbient')}
                       </AppText>
                     </Pressable>
                   );
@@ -1877,7 +1875,7 @@ export function MixerScreen() {
             {/* Accent Color Swatches */}
             <View style={styles.fieldGroup}>
               <AppText variant="eyebrow" color="#71717a" style={{ fontSize: 10 }}>
-                CARD ACCENT
+                {t('mixer.cardAccent')}
               </AppText>
               <View style={styles.swatchRow}>
                 {CUSTOM_ACCENT_SWATCHES.map((swatch) => {
@@ -1926,7 +1924,7 @@ export function MixerScreen() {
                 weight="extraBold"
                 color={pickedFile ? '#0D0D0F' : '#71717a'}
               >
-                {uploadBusy ? 'Saving...' : 'Add to Mixer'}
+                {uploadBusy ? t('mixer.saving') : t('mixer.addToMixer')}
               </AppText>
             </Pressable>
 
@@ -1934,25 +1932,24 @@ export function MixerScreen() {
             {customTracks.length > 0 && (
               <View style={styles.uploadedListWrap}>
                 <AppText variant="eyebrow" color="#71717a" style={{ fontSize: 10 }}>
-                  YOUR UPLOADS ({customTracks.length})
+                  {t('mixer.yourUploads', { count: customTracks.length })}
                 </AppText>
                 <ScrollView style={styles.uploadedListScroll} showsVerticalScrollIndicator={false}>
-                  {customTracks.map((t) => (
-                    <View key={t.id} style={styles.uploadedRow}>
-                      <View style={[styles.uploadedDot, { backgroundColor: t.accent }]} />
+                  {customTracks.map((tr) => (
+                    <View key={tr.id} style={styles.uploadedRow}>
+                      <View style={[styles.uploadedDot, { backgroundColor: tr.accent }]} />
                       <View style={{ flex: 1 }}>
                         <AppText variant="caption" weight="bold" color="#f4f4f5" numberOfLines={1}>
-                          {t.name}
+                          {tr.name}
                         </AppText>
                         <AppText variant="caption" color="#71717a" style={{ fontSize: 10 }}>
-                          {t.category === 'asmr' ? 'ASMR' : 'Ambient'}
+                          {tr.category === 'asmr' ? 'ASMR' : t('mixer.catAmbient')}
                         </AppText>
                       </View>
                       <Pressable
-                        onPress={() => handleDeleteCustom(t)}
+                        onPress={() => handleDeleteCustom(tr)}
                         hitSlop={8}
                         style={styles.uploadedDelBtn}
-                        accessibilityLabel={`Delete ${t.name}`}
                       >
                         <Trash2 size={14} color="#fb7185" />
                       </Pressable>

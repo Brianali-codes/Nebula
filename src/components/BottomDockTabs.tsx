@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +18,7 @@ import {
 import { useMixer } from '../context/MixerContext';
 import { formatTime } from '../constants/mixerData';
 import { useAutoChargeAod } from '../hooks/useAutoChargeAod';
+import { useT } from '../i18n';
 import { TactileFader } from './TactileFader';
 import { ZenFocusModal } from './ZenFocusModal';
 import { AppText } from './AppText';
@@ -51,21 +52,24 @@ const CapsuleDock = React.memo(function CapsuleDock({
   descriptors,
   navigation,
   dockBg,
+  tabLabels,
 }: {
   routes: BottomTabBarProps['state']['routes'];
   activeIndex: number;
   descriptors: BottomTabBarProps['descriptors'];
   navigation: BottomTabBarProps['navigation'];
   dockBg: string;
+  tabLabels: Record<string, string>;
 }) {
   return (
     <View style={[styles.capsuleDock, { backgroundColor: dockBg }]}>
       {routes.map((route, index) => {
         const { options } = descriptors[route.key];
         const label =
-          typeof options.tabBarLabel === 'string'
+          tabLabels[route.name] ??
+          (typeof options.tabBarLabel === 'string'
             ? options.tabBarLabel
-            : options.title ?? route.name;
+            : options.title ?? route.name);
         const isFocused = activeIndex === index;
 
         const onPress = () => {
@@ -107,6 +111,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
 }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const [zenOpen, setZenOpen] = useState(false);
+  const { t, locale } = useT();
 
   const {
     isPlaying,
@@ -123,6 +128,18 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
     togglePlay,
     setMasterVolume,
   } = useMixer();
+
+  const tabLabels = useMemo<Record<string, string>>(
+    () => ({
+      Mixer: t('tabs.mixer'),
+      Scenes: t('tabs.scenes'),
+      Focus: t('tabs.focus'),
+      Insights: t('tabs.insights'),
+      Settings: t('tabs.settings'),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [locale]
+  );
 
   const handleOpenZen = useCallback(() => {
     setZenOpen(true);
@@ -167,7 +184,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
                 { backgroundColor: isPlaying ? '#ffffff' : dominantAccent },
                 pressed && { transform: [{ scale: 0.92 }] },
               ]}
-              accessibilityLabel={isPlaying ? 'Pause mix' : 'Play mix'}
+              accessibilityLabel={isPlaying ? t('dock.pauseMix') : t('dock.playMix')}
             >
               {isPlaying ? (
                 <Pause size={15} color="#0D0D0F" fill="#0D0D0F" />
@@ -179,7 +196,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
             <Pressable
               onPress={handleOpenZen}
               style={styles.miniInfo}
-              accessibilityLabel="Open Zen Focus mode"
+              accessibilityLabel={t('dock.openZen')}
             >
               <AppText
                 variant="caption"
@@ -190,7 +207,9 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
               >
                 {activePreset
                   ? activePreset.name
-                  : `${activeTracks.length} ${activeTracks.length === 1 ? 'layer' : 'layers'}`}
+                  : activeTracks.length === 1
+                    ? t('dock.layerOne')
+                    : t('dock.layerMany', { count: activeTracks.length })}
               </AppText>
               {(pomoRunning || sleepSecondsLeft !== null) && (
                 <View style={[styles.timerTag, { backgroundColor: `${dominantAccent}22` }]}>
@@ -205,7 +224,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
                     style={styles.timerTagText}
                   >
                     {pomoRunning
-                      ? `${pomoPhase === 'break' ? 'BRK ' : ''}${formatTime(pomoSecondsLeft)}`
+                      ? `${pomoPhase === 'break' ? `${t('dock.breakShort')} ` : ''}${formatTime(pomoSecondsLeft)}`
                       : formatTime(sleepSecondsLeft ?? 0)}
                   </AppText>
                 </View>
@@ -227,7 +246,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
                   accent={dominantAccent}
                   height={18}
                   onChange={setMasterVolume}
-                  accessibilityLabel="Master volume"
+                  accessibilityLabel={t('dock.masterVolume')}
                 />
               </View>
             </View>
@@ -236,7 +255,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
               onPress={handleOpenZen}
               style={styles.zenExpandBtn}
               hitSlop={6}
-              accessibilityLabel="Expand Zen Mode"
+              accessibilityLabel={t('dock.expandZen')}
             >
               <Maximize2 size={12} color="#a1a1aa" />
             </Pressable>
@@ -249,6 +268,7 @@ export const BottomDockTabs = React.memo(function BottomDockTabs({
             descriptors={descriptors}
             navigation={navigation}
             dockBg={theme.dock}
+            tabLabels={tabLabels}
           />
         </View>
       </View>
@@ -338,8 +358,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-
-  // Signature Floating Frosted Capsule Tab Bar
   capsuleDock: {
     flexDirection: 'row',
     alignItems: 'center',

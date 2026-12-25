@@ -35,6 +35,7 @@ import {
   type AodConfig,
 } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
+import { useT } from '../i18n';
 import { AodClockFace } from './AodClockFace';
 import { AodCustomizerModal } from './AodCustomizerModal';
 import { TactileFader } from './TactileFader';
@@ -69,12 +70,20 @@ function getClockParts(date: Date, use24Hour: boolean) {
   return { hh, mm, ss, meridiem };
 }
 
-function formatDateLine(date: Date) {
-  return date.toLocaleDateString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
+function formatDateLine(date: Date, bcp47: string) {
+  try {
+    return date.toLocaleDateString(bcp47, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return date.toLocaleDateString([], {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
 }
 
 export function ZenFocusModal({
@@ -84,6 +93,7 @@ export function ZenFocusModal({
 }: ZenFocusModalProps) {
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
+  const { t, bcp47 } = useT();
 
   const [modalSize, setModalSize] = useState({ width: winW, height: winH });
   const width = modalSize.width;
@@ -343,7 +353,7 @@ export function ZenFocusModal({
     shiftY,
   ]);
 
-  // Throttled wall clock: 1s ticks only when seconds or live sweep are visible; minute-boundary otherwise
+  // Throttled wall clock
   const needsSecondTicks =
     !showingTimer &&
     (aod.showSeconds ||
@@ -511,12 +521,12 @@ export function ZenFocusModal({
     : activeTracks.length === 1
       ? activeTracks[0].name
       : activeTracks.length > 1
-        ? `${activeTracks.length} Sound Layers`
-        : 'Quiet Space';
+        ? t('zen.soundLayers', { count: activeTracks.length })
+        : t('zen.quietSpace');
 
   const layerSummary = useMemo(() => {
     if (activeTracks.length === 0) return null;
-    const names = activeTracks.slice(0, 2).map((t) => t.name);
+    const names = activeTracks.slice(0, 2).map((tr) => tr.name);
     const extra = activeTracks.length > 2 ? ` +${activeTracks.length - 2}` : '';
     return `${names.join(' · ')}${extra}`;
   }, [activeTracks]);
@@ -609,9 +619,9 @@ export function ZenFocusModal({
             {showingTimer
               ? activeTimerKind === 'pomodoro'
                 ? pomoPhase === 'work'
-                  ? 'FOCUS SESSION'
-                  : 'BREAK TIME'
-                : 'SLEEP TIMER'
+                  ? t('zen.focusSession')
+                  : t('zen.breakTime')
+                : t('focus.sleepTimer')
               : aod.styleId === 'cyber_matrix'
                 ? `[ ${sceneLabel.toUpperCase()} ]`
                 : sceneLabel.toUpperCase()}
@@ -622,8 +632,8 @@ export function ZenFocusModal({
       {aod.showDate && (
         <AppText variant="body" weight="medium" color="#a1a1aa" style={styles.dateLine}>
           {aod.styleId === 'cyber_matrix'
-            ? `// ${formatDateLine(now).toUpperCase()}`
-            : formatDateLine(now)}
+            ? `// ${formatDateLine(now, bcp47).toUpperCase()}`
+            : formatDateLine(now, bcp47)}
         </AppText>
       )}
 
@@ -658,7 +668,7 @@ export function ZenFocusModal({
         <View style={styles.subInfoRow}>
           {!isPlaying ? (
             <AppText variant="caption" weight="medium" color="#71717a" style={styles.pausedTag}>
-              PAUSED
+              {t('zen.paused')}
             </AppText>
           ) : layerSummary && activePreset ? (
             <>
@@ -697,9 +707,9 @@ export function ZenFocusModal({
             {showingTimer
               ? activeTimerKind === 'pomodoro'
                 ? pomoPhase === 'work'
-                  ? 'FOCUS'
-                  : 'BREAK'
-                : 'SLEEP'
+                  ? t('zen.focusShort')
+                  : t('zen.breakShort')
+                : t('zen.sleepShort')
               : aod.styleId === 'cyber_matrix'
                 ? `[ ${sceneLabel.toUpperCase()} ]`
                 : sceneLabel.toUpperCase()}
@@ -760,8 +770,8 @@ export function ZenFocusModal({
             {aod.showDate && (
               <AppText variant="body" weight="medium" color="#a1a1aa" style={styles.dateLine}>
                 {aod.styleId === 'cyber_matrix'
-                  ? `// ${formatDateLine(now).toUpperCase()}`
-                  : formatDateLine(now)}
+                  ? `// ${formatDateLine(now, bcp47).toUpperCase()}`
+                  : formatDateLine(now, bcp47)}
               </AppText>
             )}
             {hasActiveTimer && !customizeOpen && (
@@ -783,7 +793,7 @@ export function ZenFocusModal({
           <View style={styles.subInfoRow}>
             {!isPlaying ? (
               <AppText variant="caption" weight="medium" color="#71717a" style={styles.pausedTag}>
-                PAUSED
+                {t('zen.paused')}
               </AppText>
             ) : aod.showSceneName && layerSummary && activePreset ? (
               <>
@@ -901,7 +911,7 @@ export function ZenFocusModal({
                   <View style={[styles.unlockToast, { top: 14 }]}>
                     <Crown size={14} color="#FACC15" />
                     <AppText variant="caption" weight="bold" color="#ffffff">
-                      Unlock Pro AODs in Settings
+                      {t('zen.unlockProShort')}
                     </AppText>
                   </View>
                 )}
@@ -938,10 +948,10 @@ export function ZenFocusModal({
                   >
                     <AppText variant="caption" weight="medium" color="#71717a">
                       {lowPowerMode
-                        ? 'Battery Saver active'
+                        ? t('zen.batterySaver')
                         : hasActiveTimer
-                          ? 'Tap clock to switch view'
-                          : 'Tap anywhere to dim'}
+                          ? t('zen.tapSwitchView')
+                          : t('zen.tapToDim')}
                     </AppText>
 
                     <View style={styles.topBtns}>
@@ -952,7 +962,6 @@ export function ZenFocusModal({
                           { backgroundColor: theme.card },
                           pressed && { opacity: 0.75 },
                         ]}
-                        accessibilityLabel="Customize AOD screen"
                       >
                         <SlidersHorizontal size={16} color={primaryAccent} />
                       </Pressable>
@@ -969,9 +978,6 @@ export function ZenFocusModal({
                           },
                           pressed && { opacity: 0.75 },
                         ]}
-                        accessibilityLabel={
-                          isLandscape ? 'Switch to portrait mode' : 'Switch to landscape desk mode'
-                        }
                       >
                         <RotateCw size={16} color={isLandscape ? primaryAccent : '#e2e8f0'} />
                       </Pressable>
@@ -986,7 +992,6 @@ export function ZenFocusModal({
                           { backgroundColor: theme.card },
                           pressed && { opacity: 0.75 },
                         ]}
-                        accessibilityLabel="Close Zen Focus mode"
                       >
                         <Minimize2 size={17} color="#e2e8f0" />
                       </Pressable>
@@ -1061,7 +1066,7 @@ export function ZenFocusModal({
                           { backgroundColor: primaryAccent },
                           pressed && { transform: [{ scale: 0.93 }] },
                         ]}
-                        accessibilityLabel={isPlaying ? 'Pause soundscape' : 'Play soundscape'}
+                        accessibilityLabel={isPlaying ? t('dock.pauseMix') : t('dock.playMix')}
                       >
                         {isPlaying ? (
                           <Pause size={isLandscape ? 18 : 22} color="#0D0D0F" fill="#0D0D0F" />
@@ -1086,7 +1091,7 @@ export function ZenFocusModal({
                         >
                           <Timer size={13} color={primaryAccent} />
                           <AppText variant="caption" weight="bold" color="#cbd5e1">
-                            {pomoRunning ? 'Pause Timer' : 'Resume Timer'}
+                            {pomoRunning ? t('zen.pauseTimer') : t('zen.resumeTimer')}
                           </AppText>
                         </Pressable>
                       )}
@@ -1122,7 +1127,7 @@ export function ZenFocusModal({
                             setMasterVolume(v);
                             scheduleAutoDim();
                           }}
-                          accessibilityLabel="Master volume"
+                          accessibilityLabel={t('dock.masterVolume')}
                         />
                       </View>
                       <AppText variant="numeric" color="#94a3b8" style={styles.volPct}>
@@ -1142,7 +1147,7 @@ export function ZenFocusModal({
                 >
                   <Crown size={14} color="#FACC15" />
                   <AppText variant="caption" weight="bold" color="#ffffff">
-                    Unlock Pro AODs with a Supporter Code in Settings
+                    {t('zen.unlockProLong')}
                   </AppText>
                 </View>
               )}

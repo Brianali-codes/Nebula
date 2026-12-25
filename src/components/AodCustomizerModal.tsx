@@ -20,6 +20,7 @@ import {
   type AodStylePreset,
 } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
+import { useT, type TranslationKey } from '../i18n';
 import { resolveAodFontStyle } from './AodClockFace';
 import { StyleMiniSpecimen } from './AodSpecimens';
 import { AppText } from './AppText';
@@ -41,10 +42,10 @@ interface AodCustomizerModalProps {
 
 const USE_NATIVE = Platform.OS !== 'web';
 
-const DIM_LEVELS = [
-  { label: 'Soft', value: 0.44 },
-  { label: 'Balanced', value: 0.64 },
-  { label: 'Bright', value: 0.86 },
+const DIM_LEVELS: { labelKey: TranslationKey; value: number }[] = [
+  { labelKey: 'onboarding.dimSoft', value: 0.44 },
+  { labelKey: 'onboarding.dimBalanced', value: 0.64 },
+  { labelKey: 'onboarding.dimBright', value: 0.86 },
 ];
 
 const FREE_STYLES = AOD_STYLES.filter((s) => !s.supporterOnly);
@@ -109,6 +110,7 @@ export function AodCustomizerModal({
   const { width: winW, height: winH } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { prefs, theme, dominantAccent, updatePrefs } = useMixer();
+  const { t } = useT();
   const isSupporter = Boolean(prefs.supporterTier);
 
   const aod: AodConfig = useMemo(
@@ -259,14 +261,14 @@ export function AodCustomizerModal({
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <AppText variant="h3" weight="bold" color="#ffffff">
-            Customize AOD
+            {t('aod.customizeTitle')}
           </AppText>
           <AppText variant="caption" color="#71717a" style={{ fontSize: 11 }} numberOfLines={1}>
             {isLandscapeDrawer
-              ? 'Live preview on left'
+              ? t('aod.livePreviewLeft')
               : asOverlay
-                ? 'Changes apply live above'
-                : 'Pick a clock style, font & brightness'}
+                ? t('aod.livePreviewAbove')
+                : t('aod.pickStyleSub')}
           </AppText>
         </View>
 
@@ -281,9 +283,6 @@ export function AodCustomizerModal({
                   borderColor: `${dominantAccent}66`,
                 },
               ]}
-              accessibilityLabel={
-                isLandscape ? 'Switch to portrait mode' : 'Switch to landscape mode'
-              }
             >
               <RotateCw size={15} color={isLandscape ? dominantAccent : '#e4e4e7'} />
             </Pressable>
@@ -292,7 +291,7 @@ export function AodCustomizerModal({
           <Pressable
             onPress={onClose}
             style={styles.headerIconBtn}
-            accessibilityLabel="Done customizing"
+            accessibilityLabel={t('common.done')}
           >
             <X size={16} color="#e4e4e7" />
           </Pressable>
@@ -333,7 +332,7 @@ export function AodCustomizerModal({
                   color={styleTab === 'free' ? '#ffffff' : '#a1a1aa'}
                   style={{ fontSize: 11.5 }}
                 >
-                  Default ({FREE_STYLES.length})
+                  {t('aod.tabDefault', { count: FREE_STYLES.length })}
                 </AppText>
               </Pressable>
 
@@ -357,7 +356,7 @@ export function AodCustomizerModal({
                   color={styleTab === 'pro' ? '#FACC15' : '#a1a1aa'}
                   style={{ fontSize: 11.5 }}
                 >
-                  Pro ({PRO_STYLES.length})
+                  {t('aod.tabPro', { count: PRO_STYLES.length })}
                 </AppText>
               </Pressable>
             </View>
@@ -372,7 +371,7 @@ export function AodCustomizerModal({
                 style={styles.unlockPill}
               >
                 <AppText variant="caption" weight="bold" color="#111113" style={{ fontSize: 10 }}>
-                  Unlock
+                  {t('mixer.unlock')}
                 </AppText>
               </Pressable>
             )}
@@ -384,7 +383,7 @@ export function AodCustomizerModal({
         {/* Clock Font Picker */}
         <View style={styles.section}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            CLOCK FONT
+            {t('onboarding.clockFont')}
           </AppText>
           <View style={styles.fontGrid}>
             {AOD_FONT_OPTIONS.map((f) => {
@@ -435,14 +434,14 @@ export function AodCustomizerModal({
         {/* Dim Brightness Presets */}
         <View style={styles.section}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            BRIGHTNESS
+            {t('onboarding.brightness')}
           </AppText>
           <View style={styles.pillRow}>
             {DIM_LEVELS.map((d) => {
               const active = Math.abs(aod.dimLevel - d.value) < 0.08;
               return (
                 <Pressable
-                  key={d.label}
+                  key={d.labelKey}
                   onPress={() => patchAod({ dimLevel: d.value })}
                   style={[
                     styles.dimPill,
@@ -459,7 +458,7 @@ export function AodCustomizerModal({
                     weight="bold"
                     color={active ? dominantAccent : '#a1a1aa'}
                   >
-                    {d.label}
+                    {t(d.labelKey)}
                   </AppText>
                 </Pressable>
               );
@@ -470,52 +469,52 @@ export function AodCustomizerModal({
         {/* Display Toggles */}
         <View style={styles.section}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            DISPLAY
+            {t('aod.display')}
           </AppText>
           <View style={styles.toggleCard}>
             <MiniToggle
-              label="24-Hour Clock"
-              sub="Use 24h format instead of 12h AM/PM"
+              label={t('onboarding.clock24h')}
+              sub={t('onboarding.clock24hSub')}
               value={aod.use24Hour}
               accent={dominantAccent}
               onToggle={() => patchAod({ use24Hour: !aod.use24Hour })}
             />
             <View style={styles.divider} />
             <MiniToggle
-              label="Show Seconds"
-              sub="Display live ticking seconds on wall clock"
+              label={t('aod.showSeconds')}
+              sub={t('aod.showSecondsSub')}
               value={aod.showSeconds}
               accent={dominantAccent}
               onToggle={() => patchAod({ showSeconds: !aod.showSeconds })}
             />
             <View style={styles.divider} />
             <MiniToggle
-              label="Show Date"
-              sub="Display weekday and date beneath the clock"
+              label={t('onboarding.showDate')}
+              sub={t('onboarding.showDateSub')}
               value={aod.showDate}
               accent={dominantAccent}
               onToggle={() => patchAod({ showDate: !aod.showDate })}
             />
             <View style={styles.divider} />
             <MiniToggle
-              label="Show Scene & Sound Info"
-              sub="Display active preset or sound layers"
+              label={t('aod.showSceneInfo')}
+              sub={t('aod.showSceneInfoSub')}
               value={aod.showSceneName}
               accent={dominantAccent}
               onToggle={() => patchAod({ showSceneName: !aod.showSceneName })}
             />
             <View style={styles.divider} />
             <MiniToggle
-              label="Theme Accent Clock"
-              sub="Tint AOD digits with your active theme color"
+              label={t('aod.accentClock')}
+              sub={t('aod.accentClockSub')}
               value={aod.accentTint}
               accent={dominantAccent}
               onToggle={() => patchAod({ accentTint: !aod.accentTint })}
             />
             <View style={styles.divider} />
             <MiniToggle
-              label="OLED Pixel Shift"
-              sub="Gently shift clock every 60s to protect display"
+              label={t('aod.oledShift')}
+              sub={t('aod.oledShiftSub')}
               value={aod.oledShift}
               accent={dominantAccent}
               onToggle={() => patchAod({ oledShift: !aod.oledShift })}

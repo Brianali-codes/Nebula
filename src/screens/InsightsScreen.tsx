@@ -26,14 +26,15 @@ import { TRACKS } from '../audio/mixerEngine';
 import { renderTrackIcon } from '../constants/mixerData';
 import { useMixer } from '../context/MixerContext';
 import { AppText } from '../components/AppText';
+import { useT, type TranslationKey } from '../i18n';
 import { haptics } from '../utils/haptics';
 
-const SLEEP_RATINGS: { value: 1 | 2 | 3 | 4 | 5; label: string }[] = [
-  { value: 1, label: 'Restless' },
-  { value: 2, label: 'Light' },
-  { value: 3, label: 'Okay' },
-  { value: 4, label: 'Good' },
-  { value: 5, label: 'Deep' },
+const SLEEP_RATINGS: { value: 1 | 2 | 3 | 4 | 5; labelKey: TranslationKey }[] = [
+  { value: 1, labelKey: 'insights.sleepRestless' },
+  { value: 2, labelKey: 'insights.sleepLight' },
+  { value: 3, labelKey: 'insights.sleepOkay' },
+  { value: 4, labelKey: 'insights.sleepGood' },
+  { value: 5, labelKey: 'insights.sleepDeep' },
 ];
 
 function parseLocalDate(dateStr: string): Date {
@@ -41,27 +42,50 @@ function parseLocalDate(dateStr: string): Date {
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
-function getShortDayLetter(dateStr: string): string {
-  return parseLocalDate(dateStr).toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 1);
+function getShortDayLetter(dateStr: string, bcp47: string): string {
+  try {
+    return parseLocalDate(dateStr)
+      .toLocaleDateString(bcp47, { weekday: 'short' })
+      .slice(0, 1);
+  } catch {
+    return parseLocalDate(dateStr)
+      .toLocaleDateString(undefined, { weekday: 'short' })
+      .slice(0, 1);
+  }
 }
 
-function getReadableDay(dateStr: string, isToday: boolean): string {
-  if (isToday) return 'Today';
-  return parseLocalDate(dateStr).toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
+function getReadableDay(
+  dateStr: string,
+  isToday: boolean,
+  bcp47: string,
+  todayLabel: string
+): string {
+  if (isToday) return todayLabel;
+  try {
+    return parseLocalDate(dateStr).toLocaleDateString(bcp47, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return parseLocalDate(dateStr).toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
 }
 
 export function InsightsScreen() {
   const isFocused = useIsFocused();
   const { width } = useWindowDimensions();
   const isWide = width >= 660;
+  const { t, bcp47 } = useT();
 
   const {
     isPlaying,
     insights,
+    allTracks,
     logSleepQuality,
     resetInsights,
     theme,
@@ -99,8 +123,8 @@ export function InsightsScreen() {
   }, [isFocused, isPlaying, orbPulseAnim]);
 
   const topTrack = useMemo(
-    () => TRACKS.find((t) => t.id === insights.topTrackId) ?? null,
-    [insights.topTrackId]
+    () => allTracks.find((tr) => tr.id === insights.topTrackId) ?? null,
+    [allTracks, insights.topTrackId]
   );
 
   const maxDailyMin = useMemo(() => {
@@ -142,14 +166,10 @@ export function InsightsScreen() {
       run();
       return;
     }
-    Alert.alert(
-      'Reset Insights?',
-      'This will clear your streak, listening history, and sleep ratings.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Reset', style: 'destructive', onPress: run },
-      ]
-    );
+    Alert.alert(t('insights.resetTitle'), t('insights.resetBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('insights.resetConfirm'), style: 'destructive', onPress: run },
+    ]);
   };
 
   const chartAccent = chartTab === 'listening' ? dominantAccent : '#a78bfa';
@@ -183,7 +203,7 @@ export function InsightsScreen() {
         {/* Header */}
         <View style={styles.headerRow}>
           <AppText variant="h1" color="#ffffff">
-            Insights
+            {t('tabs.insights')}
           </AppText>
 
           <View
@@ -197,7 +217,7 @@ export function InsightsScreen() {
           >
             <Trophy size={13} color={dominantAccent} />
             <AppText variant="caption" weight="bold" color={dominantAccent}>
-              Best {insights.bestStreak}d
+              {t('insights.bestStreak', { count: insights.bestStreak })}
             </AppText>
           </View>
         </View>
@@ -228,14 +248,14 @@ export function InsightsScreen() {
               </View>
               <View style={{ gap: 1 }}>
                 <AppText variant="eyebrow" color="#71717a" style={styles.eyebrowSmall}>
-                  CURRENT STREAK
+                  {t('insights.currentStreak')}
                 </AppText>
                 <View style={styles.streakNumRow}>
                   <AppText variant="h1" weight="extraBold" color="#ffffff" style={styles.streakNum}>
                     {insights.currentStreak}
                   </AppText>
                   <AppText variant="body" weight="semiBold" color="#a1a1aa">
-                    {insights.currentStreak === 1 ? 'day' : 'days'}
+                    {insights.currentStreak === 1 ? t('insights.dayOne') : t('insights.dayMany')}
                   </AppText>
                 </View>
               </View>
@@ -247,11 +267,11 @@ export function InsightsScreen() {
                   {insights.todayMinutes}m
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa" style={styles.microText}>
-                  today
+                  {t('insights.today').toLowerCase()}
                 </AppText>
               </View>
               <AppText variant="caption" color="#71717a" style={styles.microText}>
-                {weekSummary.activeDays}/7 active
+                {t('insights.activeDays', { count: weekSummary.activeDays })}
               </AppText>
             </View>
           </View>
@@ -292,7 +312,7 @@ export function InsightsScreen() {
                     color={isToday ? '#ffffff' : '#71717a'}
                     style={styles.microText}
                   >
-                    {getShortDayLetter(day.date)}
+                    {getShortDayLetter(day.date, bcp47)}
                   </AppText>
                 </Pressable>
               );
@@ -303,7 +323,7 @@ export function InsightsScreen() {
         {/* 2x2 Bento Stats Grid */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            OVERVIEW
+            {t('insights.overview')}
           </AppText>
 
           <View style={[styles.statsGrid, isWide && styles.statsGridWide]}>
@@ -316,7 +336,7 @@ export function InsightsScreen() {
                   {insights.totalHoursListened}h
                 </AppText>
                 <AppText variant="caption" color="#71717a" numberOfLines={1}>
-                  Total listened
+                  {t('insights.totalListened')}
                 </AppText>
               </View>
             </View>
@@ -330,7 +350,7 @@ export function InsightsScreen() {
                   {insights.totalFocusSessions}
                 </AppText>
                 <AppText variant="caption" color="#71717a" numberOfLines={1}>
-                  Focus ({insights.totalFocusMinutes}m)
+                  {t('insights.focusSummary', { min: insights.totalFocusMinutes })}
                 </AppText>
               </View>
             </View>
@@ -344,7 +364,7 @@ export function InsightsScreen() {
                   {insights.avgSleepQuality !== null ? `${insights.avgSleepQuality}/5` : '—'}
                 </AppText>
                 <AppText variant="caption" color="#71717a" numberOfLines={1}>
-                  Avg sleep
+                  {t('insights.avgSleep')}
                 </AppText>
               </View>
             </View>
@@ -368,10 +388,10 @@ export function InsightsScreen() {
               </View>
               <View style={styles.statTextGroup}>
                 <AppText variant="h3" weight="bold" color="#ffffff" numberOfLines={1}>
-                  {topTrack ? topTrack.name : 'No data yet'}
+                  {topTrack ? topTrack.name : t('insights.noDataYet')}
                 </AppText>
                 <AppText variant="caption" color="#71717a" numberOfLines={1}>
-                  Top sound
+                  {t('insights.topSound')}
                 </AppText>
               </View>
             </View>
@@ -382,14 +402,14 @@ export function InsightsScreen() {
         <View style={styles.sectionWrap}>
           <View style={styles.sectionHeaderRow}>
             <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-              LAST 7 DAYS
+              {t('insights.last7Days')}
             </AppText>
             <AppText variant="caption" weight="semiBold" color="#a1a1aa" style={styles.microText}>
               {chartTab === 'listening'
-                ? `${weekSummary.totalMin}m total`
+                ? t('insights.totalMin', { min: weekSummary.totalMin })
                 : insights.avgSleepQuality !== null
-                  ? `Avg ${insights.avgSleepQuality}/5`
-                  : 'No ratings yet'}
+                  ? t('insights.avgRating', { avg: insights.avgSleepQuality })
+                  : t('insights.noRatingsYet')}
             </AppText>
           </View>
 
@@ -418,7 +438,7 @@ export function InsightsScreen() {
                   weight="bold"
                   color={chartTab === 'listening' ? '#ffffff' : '#71717a'}
                 >
-                  Listening
+                  {t('insights.listening')}
                 </AppText>
               </Pressable>
 
@@ -441,7 +461,7 @@ export function InsightsScreen() {
                   weight="bold"
                   color={chartTab === 'sleep' ? '#ffffff' : '#71717a'}
                 >
-                  Sleep Quality
+                  {t('insights.sleepQuality')}
                 </AppText>
               </Pressable>
             </View>
@@ -518,7 +538,7 @@ export function InsightsScreen() {
                       color={isSelected ? '#ffffff' : '#71717a'}
                       style={styles.microText}
                     >
-                      {getShortDayLetter(day.date)}
+                      {getShortDayLetter(day.date, bcp47)}
                     </AppText>
                   </Pressable>
                 );
@@ -529,17 +549,19 @@ export function InsightsScreen() {
             {selectedDay && (
               <View style={styles.dayDetailStrip}>
                 <AppText variant="caption" weight="bold" color="#e4e4e7">
-                  {getReadableDay(selectedDay.date, selectedIsToday)}
+                  {getReadableDay(selectedDay.date, selectedIsToday, bcp47, t('insights.today'))}
                 </AppText>
                 <View style={styles.dayDetailPills}>
                   <AppText variant="caption" color="#a1a1aa" style={styles.microText}>
-                    {Math.round(selectedDay.listenedSec / 60)}m listened
+                    {t('insights.minListened', {
+                      min: Math.round(selectedDay.listenedSec / 60),
+                    })}
                   </AppText>
                   <AppText variant="caption" color="#52525b" style={styles.microText}>
                     ·
                   </AppText>
                   <AppText variant="caption" color="#34d399" style={styles.microText}>
-                    {selectedDay.focusSessions} focus
+                    {t('insights.focusCount', { count: selectedDay.focusSessions })}
                   </AppText>
                   {selectedDay.sleepQuality ? (
                     <>
@@ -547,7 +569,7 @@ export function InsightsScreen() {
                         ·
                       </AppText>
                       <AppText variant="caption" color="#a78bfa" style={styles.microText}>
-                        Sleep {selectedDay.sleepQuality}/5
+                        {t('insights.sleepScore', { score: selectedDay.sleepQuality })}
                       </AppText>
                     </>
                   ) : null}
@@ -560,7 +582,7 @@ export function InsightsScreen() {
         {/* Dedicated Daily Sleep Check-In Card */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            SLEEP CHECK-IN
+            {t('insights.sleepCheckIn')}
           </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
@@ -570,12 +592,12 @@ export function InsightsScreen() {
               </View>
               <View style={{ flex: 1, gap: 1 }}>
                 <AppText variant="body" weight="bold" color="#ffffff">
-                  How did you sleep last night?
+                  {t('insights.sleepQuestion')}
                 </AppText>
                 <AppText variant="caption" color="#71717a">
                   {insights.todaySleepQuality
-                    ? `Logged ${insights.todaySleepQuality}/5 · Tap to update`
-                    : 'Tap a score to track your rest trend'}
+                    ? t('insights.sleepLogged', { score: insights.todaySleepQuality })
+                    : t('insights.sleepPrompt')}
                 </AppText>
               </View>
             </View>
@@ -609,7 +631,7 @@ export function InsightsScreen() {
                       style={styles.ratingLabel}
                       numberOfLines={1}
                     >
-                      {item.label}
+                      {t(item.labelKey)}
                     </AppText>
                   </Pressable>
                 );
@@ -625,7 +647,7 @@ export function InsightsScreen() {
         >
           <Trash2 size={14} color="#71717a" />
           <AppText variant="caption" weight="semiBold" color="#71717a">
-            Reset Insights Data
+            {t('insights.resetData')}
           </AppText>
         </Pressable>
       </ScrollView>

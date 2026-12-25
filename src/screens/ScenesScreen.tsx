@@ -35,28 +35,29 @@ import {
 import { useMixer } from '../context/MixerContext';
 import { EqualizerBars } from '../components/TactileFader';
 import { AppText } from '../components/AppText';
+import { useT, type TranslationKey } from '../i18n';
 import { haptics } from '../utils/haptics';
 
 type FilterId = 'all' | SceneCategory;
 
-const FILTER_META: { id: FilterId; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'focus', label: 'Focus' },
-  { id: 'sleep', label: 'Sleep' },
-  { id: 'nature', label: 'Nature' },
-  { id: 'lofi', label: 'Lo-Fi' },
-  { id: 'asmr', label: 'ASMR' },
-  { id: 'custom', label: 'My Mixes' },
+const FILTER_META: { id: FilterId; labelKey: TranslationKey | null; fallback?: string }[] = [
+  { id: 'all', labelKey: 'scenes.filterAll' },
+  { id: 'focus', labelKey: 'scenes.filterFocus' },
+  { id: 'sleep', labelKey: 'scenes.filterSleep' },
+  { id: 'nature', labelKey: 'scenes.filterNature' },
+  { id: 'lofi', labelKey: 'scenes.filterLofi' },
+  { id: 'asmr', labelKey: null, fallback: 'ASMR' },
+  { id: 'custom', labelKey: 'scenes.filterCustom' },
 ];
 
 function getDominantTrack(preset: Preset): TrackMeta {
   let best = TRACKS[0];
   let max = -1;
-  for (const t of TRACKS) {
-    const v = preset.mix[t.id] ?? 0;
+  for (const tr of TRACKS) {
+    const v = preset.mix[tr.id] ?? 0;
     if (v > max) {
       max = v;
-      best = t;
+      best = tr;
     }
   }
   return best;
@@ -65,6 +66,7 @@ function getDominantTrack(preset: Preset): TrackMeta {
 export function ScenesScreen() {
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
+  const { t } = useT();
   const {
     isPlaying,
     mix,
@@ -93,6 +95,23 @@ export function ScenesScreen() {
 
   const unlockBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSupporter = Boolean(prefs.supporterTier);
+
+  const getCategoryLabel = (cat: SceneCategory): string => {
+    switch (cat) {
+      case 'focus':
+        return t('scenes.filterFocus');
+      case 'sleep':
+        return t('scenes.filterSleep');
+      case 'nature':
+        return t('scenes.filterNature');
+      case 'lofi':
+        return t('scenes.filterLofi');
+      case 'asmr':
+        return 'ASMR';
+      case 'custom':
+        return t('scenes.filterCustom');
+    }
+  };
 
   // Responsive Bento column calculation (2-col mobile / 3-col desktop)
   const maxContentWidth = 780;
@@ -258,7 +277,7 @@ export function ScenesScreen() {
         {/* Top Header Row */}
         <View style={styles.topRow}>
           <AppText variant="h1" color="#ffffff">
-            Scenes
+            {t('tabs.scenes')}
           </AppText>
 
           <View style={styles.topActions}>
@@ -271,7 +290,7 @@ export function ScenesScreen() {
                   color={dominantAccent}
                   style={styles.microText}
                 >
-                  Saved
+                  {t('mixer.saved')}
                 </AppText>
               </View>
             )}
@@ -291,7 +310,7 @@ export function ScenesScreen() {
                 <BookmarkPlus size={15} color={dominantAccent} />
               )}
               <AppText variant="caption" weight="bold" color={dominantAccent}>
-                {showSave ? 'Close' : 'Save Current'}
+                {showSave ? t('common.close') : t('scenes.saveCurrent')}
               </AppText>
             </Pressable>
           </View>
@@ -303,7 +322,7 @@ export function ScenesScreen() {
             <TextInput
               value={newName}
               onChangeText={setNewName}
-              placeholder="Name this scene..."
+              placeholder={t('mixer.nameScenePlaceholder')}
               placeholderTextColor="#64748b"
               style={[styles.input, { backgroundColor: theme.card }]}
               returnKeyType="done"
@@ -315,7 +334,7 @@ export function ScenesScreen() {
               style={[styles.primaryConfirmBtn, { backgroundColor: dominantAccent }]}
             >
               <AppText variant="body" weight="bold" color="#06070b">
-                Save
+                {t('common.save')}
               </AppText>
             </Pressable>
           </View>
@@ -351,7 +370,9 @@ export function ScenesScreen() {
                   color={isPlaying ? dominantAccent : '#94a3b8'}
                   style={styles.statusChipText}
                 >
-                  {activePreset ? activePreset.category : 'CUSTOM MIX'}
+                  {activePreset
+                    ? getCategoryLabel(activePreset.category)
+                    : t('mixer.customMix')}
                 </AppText>
               </View>
 
@@ -365,13 +386,13 @@ export function ScenesScreen() {
                 {activePreset
                   ? activePreset.name
                   : activeTracks.length
-                  ? 'Custom Mix'
-                  : 'Silent Room'}
+                    ? t('mixer.customMix')
+                    : t('mixer.silentRoom')}
               </AppText>
 
               {activeTracks.length > 0 && (
                 <AppText variant="caption" color="#94a3b8" numberOfLines={1}>
-                  {activeTracks.map((t) => t.name).join(' · ')}
+                  {activeTracks.map((tr) => tr.name).join(' · ')}
                 </AppText>
               )}
             </View>
@@ -383,7 +404,7 @@ export function ScenesScreen() {
                 { backgroundColor: dominantAccent },
                 pressed && { transform: [{ scale: 0.93 }] },
               ]}
-              accessibilityLabel={isPlaying ? 'Pause scene' : 'Play scene'}
+              accessibilityLabel={isPlaying ? t('dock.pauseMix') : t('dock.playMix')}
             >
               {isPlaying ? (
                 <Pause size={22} color="#06070b" fill="#06070b" />
@@ -398,14 +419,14 @@ export function ScenesScreen() {
             {activeTracks.length === 0 ? (
               <View style={styles.spectrumEmpty} />
             ) : (
-              activeTracks.map((t) => (
+              activeTracks.map((tr) => (
                 <View
-                  key={t.id}
+                  key={tr.id}
                   style={[
                     styles.spectrumSegment,
                     {
-                      flex: Math.max(0.08, mix[t.id] ?? 0.08),
-                      backgroundColor: t.accent,
+                      flex: Math.max(0.08, mix[tr.id] ?? 0.08),
+                      backgroundColor: tr.accent,
                       opacity: isPlaying ? 0.95 : 0.45,
                     },
                   ]}
@@ -419,7 +440,7 @@ export function ScenesScreen() {
             <Pressable onPress={handleSurpriseScene} style={styles.stageBtn}>
               <Shuffle size={13} color="#e2e8f0" />
               <AppText variant="caption" weight="semiBold" color="#e2e8f0">
-                Surprise Me
+                {t('scenes.surpriseMe')}
               </AppText>
             </Pressable>
 
@@ -442,7 +463,7 @@ export function ScenesScreen() {
                 weight="semiBold"
                 color={showSearch ? dominantAccent : '#94a3b8'}
               >
-                Search
+                {t('scenes.search')}
               </AppText>
             </Pressable>
           </View>
@@ -454,7 +475,7 @@ export function ScenesScreen() {
             <View style={styles.unlockBannerLeft}>
               <Crown size={15} color="#FACC15" />
               <AppText variant="caption" weight="semiBold" color="#f4f4f5" style={{ flex: 1 }}>
-                Unlock ASMR Scenes & Pack in Settings.
+                {t('scenes.unlockBanner')}
               </AppText>
             </View>
             <Pressable
@@ -466,7 +487,7 @@ export function ScenesScreen() {
               style={styles.unlockCtaBtn}
             >
               <AppText variant="caption" weight="extraBold" color="#0D0D0F" style={{ fontSize: 11 }}>
-                Unlock
+                {t('mixer.unlock')}
               </AppText>
             </Pressable>
           </View>
@@ -478,7 +499,7 @@ export function ScenesScreen() {
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search scenes..."
+              placeholder={t('scenes.searchPlaceholder')}
               placeholderTextColor="#64748b"
               style={[styles.input, { backgroundColor: theme.card }]}
               autoFocus
@@ -504,6 +525,7 @@ export function ScenesScreen() {
             const selected = filter === f.id;
             const count = categoryCounts[f.id] ?? 0;
             const isAsmrTab = f.id === 'asmr';
+            const label = f.labelKey ? t(f.labelKey) : (f.fallback ?? '');
             return (
               <Pressable
                 key={f.id}
@@ -531,7 +553,7 @@ export function ScenesScreen() {
                   color={selected ? '#ffffff' : '#94a3b8'}
                   style={styles.microText}
                 >
-                  {f.label} ({count})
+                  {label} ({count})
                 </AppText>
               </Pressable>
             );
@@ -542,12 +564,14 @@ export function ScenesScreen() {
         {filtered.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: theme.card }]}>
             <AppText variant="h3" color="#f8fafc">
-              {filter === 'custom' && !query ? 'No custom scenes yet' : 'No matching scenes'}
+              {filter === 'custom' && !query
+                ? t('scenes.emptyCustomTitle')
+                : t('scenes.emptyMatchTitle')}
             </AppText>
             <AppText variant="caption" color="#64748b" style={styles.emptySub}>
               {filter === 'custom' && !query
-                ? 'Dial in layers on the Mixer tab, then tap Save Current.'
-                : 'Try clearing your search or switching back to All.'}
+                ? t('scenes.emptyCustomSub')
+                : t('scenes.emptyMatchSub')}
             </AppText>
             <Pressable
               onPress={() => {
@@ -557,7 +581,7 @@ export function ScenesScreen() {
               style={[styles.emptyBtn, { backgroundColor: `${dominantAccent}22` }]}
             >
               <AppText variant="caption" weight="bold" color={dominantAccent}>
-                Show All
+                {t('scenes.showAll')}
               </AppText>
             </Pressable>
           </View>
@@ -568,7 +592,7 @@ export function ScenesScreen() {
               const selected = !locked && activePreset?.id === preset.id;
               const isEditing = editingId === preset.id;
               const dom = getDominantTrack(preset);
-              const layers = TRACKS.filter((t) => (preset.mix[t.id] ?? 0) > 0.05);
+              const layers = TRACKS.filter((tr) => (preset.mix[tr.id] ?? 0) > 0.05);
 
               return (
                 <Pressable
@@ -582,8 +606,8 @@ export function ScenesScreen() {
                       borderColor: locked
                         ? 'rgba(250,204,21,0.2)'
                         : selected
-                        ? `${dom.accent}88`
-                        : 'rgba(255,255,255,0.07)',
+                          ? `${dom.accent}88`
+                          : 'rgba(255,255,255,0.07)',
                       opacity: locked ? 0.78 : 1,
                     },
                     pressed && !isEditing && { transform: [{ scale: 0.98 }] },
@@ -609,24 +633,33 @@ export function ScenesScreen() {
                           backgroundColor: locked
                             ? 'rgba(250,204,21,0.1)'
                             : selected
-                            ? `${dom.accent}2c`
-                            : 'rgba(255,255,255,0.05)',
+                              ? `${dom.accent}2c`
+                              : 'rgba(255,255,255,0.05)',
                           borderColor: locked
                             ? 'rgba(250,204,21,0.28)'
                             : selected
-                            ? `${dom.accent}66`
-                            : 'rgba(255,255,255,0.07)',
+                              ? `${dom.accent}66`
+                              : 'rgba(255,255,255,0.07)',
                         },
                       ]}
                     >
-                      {renderTrackIcon(dom.id, locked ? '#94a3b8' : selected ? dom.accent : '#94a3b8', 18)}
+                      {renderTrackIcon(
+                        dom.id,
+                        locked ? '#94a3b8' : selected ? dom.accent : '#94a3b8',
+                        18
+                      )}
                     </View>
 
                     <View style={styles.tileTopRight}>
                       {locked ? (
                         <View style={styles.lockPill}>
                           <Lock size={10} color="#FACC15" />
-                          <AppText variant="eyebrow" weight="extraBold" color="#FACC15" style={styles.lockCap}>
+                          <AppText
+                            variant="eyebrow"
+                            weight="extraBold"
+                            color="#FACC15"
+                            style={styles.lockCap}
+                          >
                             ASMR
                           </AppText>
                         </View>
@@ -640,7 +673,6 @@ export function ScenesScreen() {
                             }}
                             style={styles.microIconBtn}
                             hitSlop={6}
-                            accessibilityLabel={`Rename ${preset.name}`}
                           >
                             <Pencil size={12} color="#94a3b8" />
                           </Pressable>
@@ -651,7 +683,6 @@ export function ScenesScreen() {
                             }}
                             style={styles.microIconBtn}
                             hitSlop={6}
-                            accessibilityLabel={`Delete ${preset.name}`}
                           >
                             <Trash2 size={12} color="#f87171" />
                           </Pressable>
@@ -715,7 +746,7 @@ export function ScenesScreen() {
                         color={locked ? '#FACC15' : '#64748b'}
                         style={styles.tileCat}
                       >
-                        {locked ? 'SUPPORTER' : preset.category}
+                        {locked ? t('scenes.supporter') : getCategoryLabel(preset.category)}
                       </AppText>
                       <AppText
                         variant="caption"
@@ -723,7 +754,9 @@ export function ScenesScreen() {
                         color="#94a3b8"
                         style={styles.tileLayers}
                       >
-                        {layers.length} layers
+                        {layers.length === 1
+                          ? t('dock.layerOne')
+                          : t('dock.layerMany', { count: layers.length })}
                       </AppText>
                     </View>
 

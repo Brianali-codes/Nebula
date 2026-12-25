@@ -34,6 +34,8 @@ import {
   type ThemePalette,
   type UserPrefs,
 } from '../constants/mixerData';
+import { isLanguagePreference } from '../i18n/types';
+import { localizePreset, localizeTrack } from '../i18n/contentTranslations';
 import { haptics } from '../utils/haptics';
 import {
   buildInsightsSummary,
@@ -148,9 +150,14 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
     [storedCustoms]
   );
 
+  const localizedBuiltInTracks = useMemo(
+    () => TRACKS.map((tr) => localizeTrack(tr, prefs.language)),
+    [prefs.language]
+  );
+
   const allTracks = useMemo(
-    () => [...customTracks, ...TRACKS],
-    [customTracks]
+    () => [...customTracks, ...localizedBuiltInTracks],
+    [customTracks, localizedBuiltInTracks]
   );
 
   // Sleep timer state
@@ -194,7 +201,16 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
   pomoSecondsLeftRef.current = pomoSecondsLeft;
 
   const theme = THEMES[prefs.theme];
-  const allPresets = useMemo(() => [...BUILT_IN_PRESETS, ...customPresets], [customPresets]);
+
+  const localizedBuiltInPresets = useMemo(
+    () => BUILT_IN_PRESETS.map((p) => localizePreset(p, localizedBuiltInTracks, prefs.language)),
+    [localizedBuiltInTracks, prefs.language]
+  );
+
+  const allPresets = useMemo(
+    () => [...localizedBuiltInPresets, ...customPresets],
+    [localizedBuiltInPresets, customPresets]
+  );
 
   const mutateTodayInsight = useCallback(
     (updater: (day: DailyInsight) => DailyInsight, dateKey = getLocalDateKey()) => {
@@ -293,6 +309,7 @@ export function MixerProvider({ children }: { children: React.ReactNode }) {
               ...DEFAULT_PREFS,
               ...parsed,
               theme: parsed.theme && THEMES[parsed.theme] ? parsed.theme : DEFAULT_PREFS.theme,
+              language: isLanguagePreference(parsed.language) ? parsed.language : 'system',
             };
             prefsRef.current = merged;
             setPrefs(merged);

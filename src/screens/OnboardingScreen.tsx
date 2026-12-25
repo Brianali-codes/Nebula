@@ -40,16 +40,17 @@ import { resolveAodFontStyle } from '../components/AodClockFace';
 import { StyleMiniSpecimen } from '../components/AodSpecimens';
 import { EqualizerBars, TactileFader } from '../components/TactileFader';
 import { AppText } from '../components/AppText';
+import { useT, type TranslationKey } from '../i18n';
 import { haptics } from '../utils/haptics';
 
 const TOTAL_STEPS = 5;
 const CARD_HEIGHT = 148;
 const CARD_GAP = 12;
 
-const AOD_DIM_LEVELS = [
-  { label: 'Soft', value: 0.44 },
-  { label: 'Balanced', value: 0.64 },
-  { label: 'Bright', value: 0.86 },
+const AOD_DIM_LEVELS: { labelKey: TranslationKey; value: number }[] = [
+  { labelKey: 'onboarding.dimSoft', value: 0.44 },
+  { labelKey: 'onboarding.dimBalanced', value: 0.64 },
+  { labelKey: 'onboarding.dimBright', value: 0.86 },
 ];
 
 interface MockEffectTile {
@@ -120,6 +121,7 @@ function MockBentoSoundTile({
   cardBg: string;
   width: number;
 }) {
+  const { t } = useT();
   const locked = Boolean(tile.locked);
   const active = !locked && tile.volume > 0.01;
 
@@ -190,7 +192,7 @@ function MockBentoSoundTile({
                 color={active ? '#ffffff' : '#52525b'}
                 style={styles.bentoPct}
               >
-                {active ? `${Math.round(tile.volume * 100)}%` : 'OFF'}
+                {active ? `${Math.round(tile.volume * 100)}%` : t('mixer.off')}
               </AppText>
             </View>
           )}
@@ -205,7 +207,7 @@ function MockBentoSoundTile({
         <View style={styles.lockedBar}>
           <Lock size={11} color="#FACC15" />
           <AppText variant="caption" weight="bold" color="#FACC15" style={{ fontSize: 10 }}>
-            Supporter
+            {t('scenes.supporter')}
           </AppText>
         </View>
       ) : (
@@ -327,6 +329,7 @@ function EffectsSquircleMockup({
 export function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const { prefs, theme, dominantAccent, updatePrefs, applyMix } = useMixer();
+  const { t, locale } = useT();
 
   const [step, setStep] = useState(0);
   const [notifGranted, setNotifGranted] = useState(
@@ -343,36 +346,37 @@ export function OnboardingScreen() {
   const bentoTileWidth = Math.max(142, Math.floor((innerWidth - CARD_GAP) / 2));
 
   const featureLines = useMemo(() => {
-    const ambient = TRACKS.filter((t) => t.category === 'ambient').length;
-    const asmr = TRACKS.filter((t) => t.category === 'asmr').length;
+    const ambient = TRACKS.filter((tr) => tr.category === 'ambient').length;
+    const asmr = TRACKS.filter((tr) => tr.category === 'asmr').length;
     return [
       {
         num: '01',
-        title: `${TRACKS.length} Gapless Layers + Custom Uploads`,
-        sub: `${ambient} ambient & ${asmr} stereo ASMR sounds with 5s previews, Favorites, and your own offline audio files.`,
+        title: t('onboarding.feat1Title', { count: TRACKS.length }),
+        sub: t('onboarding.feat1Sub', { ambient, asmr }),
       },
       {
         num: '02',
-        title: 'Tactile Mixing & Breathe Mode',
-        sub: 'Drag cards to scrub volume, long-press to Solo, switch to Pillar faders, or enable organic wave drift.',
+        title: t('onboarding.feat2Title'),
+        sub: t('onboarding.feat2Sub'),
       },
       {
         num: '03',
-        title: 'Rotary Focus & Sleep Dials',
-        sub: 'Pomodoro cycles with automatic break ducking, plus gentle 5s–30s sleep fade-outs.',
+        title: t('onboarding.feat3Title'),
+        sub: t('onboarding.feat3Sub'),
       },
       {
         num: '04',
-        title: `${AOD_STYLES.length} OLED Always-On Clocks`,
-        sub: 'Dimmed portrait & landscape bedside clocks with pixel-shift protection and charge auto-launch.',
+        title: t('onboarding.feat4Title', { count: AOD_STYLES.length }),
+        sub: t('onboarding.feat4Sub'),
       },
       {
         num: '05',
-        title: 'Private Insights & 100% Offline',
-        sub: `Local streaks, 7-day listening & sleep charts, ${Object.keys(THEMES).length} themes, JSON backups, and lock-screen controls. Zero ads.`,
+        title: t('onboarding.feat5Title'),
+        sub: t('onboarding.feat5Sub', { themes: Object.keys(THEMES).length }),
       },
     ];
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -495,11 +499,11 @@ export function OnboardingScreen() {
   const canContinue = step < TOTAL_STEPS - 1 ? true : acceptedLegal;
 
   const standardThemes = useMemo(
-    () => (Object.values(THEMES) as ThemePalette[]).filter((t) => !t.supporterOnly),
+    () => (Object.values(THEMES) as ThemePalette[]).filter((th) => !th.supporterOnly),
     []
   );
 
-  // Curated 6 free default AOD styles for snappy onboarding (all 15 free styles available in Zen Mode)
+  // Curated 6 free default AOD styles for snappy onboarding
   const freeAodStyles = useMemo<AodStylePreset[]>(
     () => AOD_STYLES.filter((s) => !s.supporterOnly).slice(0, 6),
     []
@@ -576,12 +580,10 @@ export function OnboardingScreen() {
               NEBULA
             </AppText>
             <AppText variant="display" color="#ffffff" style={styles.introHeadline}>
-              Design your{'\n'}quiet.
+              {t('onboarding.headline')}
             </AppText>
             <AppText variant="body" color="#a1a1aa" style={styles.introSub}>
-              Blend gapless rain, noise, and lo-fi layers into your own ambient
-              soundscape—with Pomodoro focus dials, gentle sleep fade-outs, and a
-              dimmed OLED Always-On Display. Completely offline, with zero ads or tracking.
+              {t('onboarding.sub')}
             </AppText>
           </Animated.View>
 
@@ -611,10 +613,10 @@ export function OnboardingScreen() {
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="eyebrow" color={activeAccent} style={styles.introEyebrow}>
-                    WHAT&apos;S INSIDE
+                    {t('onboarding.whatsInside')}
                   </AppText>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
-                    Your pocket{'\n'}sound studio.
+                    {t('onboarding.step1Title')}
                   </AppText>
                 </View>
 
@@ -630,7 +632,12 @@ export function OnboardingScreen() {
                           {item.num}
                         </AppText>
                         <View style={{ flex: 1, gap: 3 }}>
-                          <AppText variant="body" weight="bold" color="#ffffff" style={styles.editorialTitle}>
+                          <AppText
+                            variant="body"
+                            weight="bold"
+                            color="#ffffff"
+                            style={styles.editorialTitle}
+                          >
                             {item.title}
                           </AppText>
                           <AppText variant="caption" color="#a1a1aa" style={styles.editorialSub}>
@@ -650,37 +657,37 @@ export function OnboardingScreen() {
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
-                    Tune your space.
+                    {t('onboarding.step2Title')}
                   </AppText>
                   <AppText variant="body" color="#a1a1aa">
-                    Pick a palette and a starting scene.
+                    {t('onboarding.step2Sub')}
                   </AppText>
                 </View>
 
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
-                    PALETTE
+                    {t('onboarding.palette')}
                   </AppText>
                   <View style={styles.swatchRow}>
-                    {standardThemes.map((t) => {
-                      const selected = t.id === prefs.theme;
+                    {standardThemes.map((th) => {
+                      const selected = th.id === prefs.theme;
                       return (
                         <Pressable
-                          key={t.id}
+                          key={th.id}
                           onPress={() => {
                             haptics.tick();
-                            updatePrefs({ theme: t.id });
+                            updatePrefs({ theme: th.id });
                           }}
                           style={({ pressed }) => [
                             styles.swatchItem,
                             {
                               backgroundColor: theme.card,
-                              borderColor: selected ? t.accent : 'rgba(255,255,255,0.07)',
+                              borderColor: selected ? th.accent : 'rgba(255,255,255,0.07)',
                             },
                             pressed && { transform: [{ scale: 0.96 }] },
                           ]}
                         >
-                          <View style={[styles.swatchCircle, { backgroundColor: t.accent }]}>
+                          <View style={[styles.swatchCircle, { backgroundColor: th.accent }]}>
                             {selected && <Check size={12} color="#0D0D0F" strokeWidth={3} />}
                           </View>
                           <AppText
@@ -689,7 +696,7 @@ export function OnboardingScreen() {
                             color={selected ? '#ffffff' : '#a1a1aa'}
                             numberOfLines={1}
                           >
-                            {t.label.split(' ')[1] ?? t.label}
+                            {th.label.split(' ')[1] ?? th.label}
                           </AppText>
                         </Pressable>
                       );
@@ -699,12 +706,12 @@ export function OnboardingScreen() {
 
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
-                    STARTING SCENE
+                    {t('onboarding.startingScene')}
                   </AppText>
                   <View style={styles.vibeGrid}>
                     {BUILT_IN_PRESETS.slice(0, 4).map((preset) => {
                       const selected = prefs.startupPresetId === preset.id;
-                      const layers = TRACKS.filter((t) => (preset.mix[t.id] ?? 0) > 0.05);
+                      const layers = TRACKS.filter((tr) => (preset.mix[tr.id] ?? 0) > 0.05);
                       return (
                         <Pressable
                           key={preset.id}
@@ -771,17 +778,16 @@ export function OnboardingScreen() {
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
-                    Set your bedside clock.
+                    {t('onboarding.step3Title')}
                   </AppText>
                   <AppText variant="body" color="#a1a1aa">
-                    Pick a dimmed OLED Always-On Display style. Explore all 15 free faces anytime
-                    in Zen Mode.
+                    {t('onboarding.step3Sub')}
                   </AppText>
                 </View>
 
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
-                    CLOCK STYLE
+                    {t('onboarding.clockStyle')}
                   </AppText>
                   <View style={styles.aodGrid}>
                     {freeAodStyles.map((preset) => {
@@ -837,7 +843,7 @@ export function OnboardingScreen() {
 
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
-                    CLOCK FONT
+                    {t('onboarding.clockFont')}
                   </AppText>
                   <View style={styles.aodPillRow}>
                     {AOD_FONT_OPTIONS.map((f) => {
@@ -885,14 +891,14 @@ export function OnboardingScreen() {
 
                 <View style={styles.block}>
                   <AppText variant="eyebrow" color="#71717a">
-                    BRIGHTNESS
+                    {t('onboarding.brightness')}
                   </AppText>
                   <View style={styles.aodPillRow}>
                     {AOD_DIM_LEVELS.map((d) => {
                       const active = Math.abs(aod.dimLevel - d.value) < 0.08;
                       return (
                         <Pressable
-                          key={d.label}
+                          key={d.labelKey}
                           onPress={() => patchAod({ dimLevel: d.value })}
                           style={({ pressed }) => [
                             styles.aodDimPill,
@@ -910,7 +916,7 @@ export function OnboardingScreen() {
                             weight="bold"
                             color={active ? activeAccent : '#a1a1aa'}
                           >
-                            {d.label}
+                            {t(d.labelKey)}
                           </AppText>
                         </Pressable>
                       );
@@ -925,10 +931,10 @@ export function OnboardingScreen() {
                   >
                     <View style={{ flex: 1, gap: 2 }}>
                       <AppText variant="body" weight="bold" color="#f4f4f5">
-                        24-Hour Clock
+                        {t('onboarding.clock24h')}
                       </AppText>
                       <AppText variant="caption" color="#71717a">
-                        Use 24h format instead of AM/PM
+                        {t('onboarding.clock24hSub')}
                       </AppText>
                     </View>
                     <View
@@ -964,10 +970,10 @@ export function OnboardingScreen() {
                   >
                     <View style={{ flex: 1, gap: 2 }}>
                       <AppText variant="body" weight="bold" color="#f4f4f5">
-                        Show Date
+                        {t('onboarding.showDate')}
                       </AppText>
                       <AppText variant="caption" color="#71717a">
-                        Display weekday and date beneath the clock
+                        {t('onboarding.showDateSub')}
                       </AppText>
                     </View>
                     <View
@@ -1003,10 +1009,10 @@ export function OnboardingScreen() {
               <View style={styles.sectionStack}>
                 <View style={styles.editorialHeader}>
                   <AppText variant="h1" color="#ffffff" style={styles.stepTitle}>
-                    You&apos;re all set.
+                    {t('onboarding.step4Title')}
                   </AppText>
                   <AppText variant="body" color="#a1a1aa">
-                    Configure playback and confirm our local-first privacy commitment.
+                    {t('onboarding.step4Sub')}
                   </AppText>
                 </View>
 
@@ -1020,10 +1026,10 @@ export function OnboardingScreen() {
                   >
                     <View style={{ flex: 1, gap: 2 }}>
                       <AppText variant="body" weight="bold" color="#f4f4f5">
-                        Mix with other apps
+                        {t('settings.mixWithOthers')}
                       </AppText>
                       <AppText variant="caption" color="#71717a">
-                        Play underneath music or podcasts
+                        {t('onboarding.mixSub')}
                       </AppText>
                     </View>
                     <View
@@ -1057,10 +1063,10 @@ export function OnboardingScreen() {
                       <View style={styles.setupRow}>
                         <View style={{ flex: 1, gap: 2 }}>
                           <AppText variant="body" weight="bold" color="#f4f4f5">
-                            Notifications
+                            {t('settings.notifications')}
                           </AppText>
                           <AppText variant="caption" color="#71717a">
-                            Lock-screen playback & timer alerts
+                            {t('onboarding.notifSub')}
                           </AppText>
                         </View>
                         <Pressable
@@ -1083,7 +1089,7 @@ export function OnboardingScreen() {
                             weight="bold"
                             color={notifGranted ? '#34d399' : activeAccent}
                           >
-                            {notifGranted ? 'Allowed' : 'Allow'}
+                            {notifGranted ? t('settings.allowed') : t('settings.allow')}
                           </AppText>
                         </Pressable>
                       </View>
@@ -1104,10 +1110,10 @@ export function OnboardingScreen() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <AppText variant="body" weight="bold" color="#f4f4f5">
-                        Privacy Policy
+                        {t('settings.privacyPolicy')}
                       </AppText>
                       <AppText variant="caption" color="#71717a">
-                        100% offline, zero data collection
+                        {t('onboarding.privacySub')}
                       </AppText>
                     </View>
                     <ChevronRight size={16} color="#71717a" />
@@ -1127,10 +1133,10 @@ export function OnboardingScreen() {
                     </View>
                     <View style={{ flex: 1 }}>
                       <AppText variant="body" weight="bold" color="#f4f4f5">
-                        Terms & Conditions
+                        {t('settings.terms')}
                       </AppText>
                       <AppText variant="caption" color="#71717a">
-                        Safe listening & offline use
+                        {t('onboarding.termsSub')}
                       </AppText>
                     </View>
                     <ChevronRight size={16} color="#71717a" />
@@ -1163,7 +1169,7 @@ export function OnboardingScreen() {
                     {acceptedLegal && <Check size={14} color="#06070b" strokeWidth={3} />}
                   </View>
                   <AppText variant="caption" color="#e4e4e7" style={{ flex: 1, lineHeight: 18 }}>
-                    I have read and agree to the Privacy Policy and Terms & Conditions.
+                    {t('onboarding.acceptLegal')}
                   </AppText>
                 </Pressable>
               </View>
@@ -1182,7 +1188,6 @@ export function OnboardingScreen() {
               { backgroundColor: theme.card },
               pressed && { transform: [{ scale: 0.93 }] },
             ]}
-            accessibilityLabel="Previous step"
           >
             <ArrowLeft size={18} color="#e4e4e7" />
           </Pressable>
@@ -1205,7 +1210,11 @@ export function OnboardingScreen() {
             color={canContinue ? '#0D0D0F' : '#71717a'}
             style={styles.primaryBtnText}
           >
-            {step === 0 ? 'Get Started' : step === TOTAL_STEPS - 1 ? 'Enter Nebula' : 'Next'}
+            {step === 0
+              ? t('onboarding.getStarted')
+              : step === TOTAL_STEPS - 1
+                ? t('onboarding.enterNebula')
+                : t('onboarding.next')}
           </AppText>
           <ArrowRight size={17} color={canContinue ? '#0D0D0F' : '#71717a'} />
         </Pressable>
@@ -1222,7 +1231,7 @@ export function OnboardingScreen() {
           <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
               <AppText variant="h2" color="#ffffff">
-                {legalModal === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
+                {legalModal === 'privacy' ? t('settings.privacyPolicy') : t('settings.terms')}
               </AppText>
               <Pressable onPress={() => setLegalModal(null)} style={styles.modalCloseBtn}>
                 <X size={18} color="#e4e4e7" />

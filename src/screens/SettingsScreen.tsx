@@ -27,6 +27,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Globe,
   KeyRound,
   Lock,
   Moon,
@@ -51,6 +52,8 @@ import {
 } from '../constants/mixerData';
 import { POMO_PRESETS, useMixer } from '../context/MixerContext';
 import { AppText } from '../components/AppText';
+import { LanguagePickerModal } from '../components/LanguagePickerModal';
+import { useT, type TranslationKey } from '../i18n';
 import { haptics } from '../utils/haptics';
 
 const SUPPORT_URL = 'https://ko-fi.com/brianalicodes';
@@ -59,17 +62,17 @@ const TIP_TIERS: {
   id: SupporterTier;
   price: string;
   label: string;
-  sub: string;
+  subKey: TranslationKey;
 }[] = [
-  { id: 'espresso', price: '$2', label: 'Espresso', sub: 'Quick boost' },
-  { id: 'latte', price: '$5', label: 'Latte', sub: 'Popular' },
-  { id: 'studio', price: '$10', label: 'Studio Fuel', sub: 'New sounds' },
+  { id: 'espresso', price: '$2', label: 'Espresso', subKey: 'settings.tipEspressoSub' },
+  { id: 'latte', price: '$5', label: 'Latte', subKey: 'settings.tipLatteSub' },
+  { id: 'studio', price: '$10', label: 'Studio Fuel', subKey: 'settings.tipStudioSub' },
 ];
 
-const BREAK_OPTIONS: { id: BreakBehavior; label: string }[] = [
-  { id: 'duck', label: 'Duck 25%' },
-  { id: 'pause', label: 'Pause' },
-  { id: 'keep', label: 'Keep Full' },
+const BREAK_OPTIONS: { id: BreakBehavior; labelKey: TranslationKey }[] = [
+  { id: 'duck', labelKey: 'focus.breakDuck' },
+  { id: 'pause', labelKey: 'focus.breakPause' },
+  { id: 'keep', labelKey: 'focus.breakKeep' },
 ];
 
 const VOLUME_PRESETS = [0.5, 0.7, 0.85, 1];
@@ -158,6 +161,8 @@ export function SettingsScreen() {
     resetInsights,
   } = useMixer();
 
+  const { t, languagePref, currentLanguageLabel } = useT();
+
   const [notifGranted, setNotifGranted] = useState(
     Platform.OS !== 'android' || Number(Platform.Version) < 33
   );
@@ -167,6 +172,7 @@ export function SettingsScreen() {
   const [codeError, setCodeError] = useState<string | null>(null);
 
   // Modals
+  const [languageModalOpen, setLanguageModalOpen] = useState(false);
   const [themeGalleryOpen, setThemeGalleryOpen] = useState(false);
   const [sceneModalOpen, setSceneModalOpen] = useState(false);
   const [backupModalOpen, setBackupModalOpen] = useState(false);
@@ -239,20 +245,20 @@ export function SettingsScreen() {
   };
 
   const isSupporter = Boolean(prefs.supporterTier);
-  const activeTierObj = TIP_TIERS.find((t) => t.id === selectedTip) ?? TIP_TIERS[1];
+  const activeTierObj = TIP_TIERS.find((tier) => tier.id === selectedTip) ?? TIP_TIERS[1];
 
-  const asmrCount = useMemo(() => TRACKS.filter((t) => t.category === 'asmr').length, []);
+  const asmrCount = useMemo(() => TRACKS.filter((tr) => tr.category === 'asmr').length, []);
   const proAodCount = useMemo(() => AOD_STYLES.filter((s) => s.supporterOnly).length, []);
 
   const standardThemes = useMemo(
-    () => (Object.values(THEMES) as ThemePalette[]).filter((t) => !t.supporterOnly),
+    () => (Object.values(THEMES) as ThemePalette[]).filter((th) => !th.supporterOnly),
     []
   );
   const supporterThemes = useMemo(
-    () => (Object.values(THEMES) as ThemePalette[]).filter((t) => t.supporterOnly),
+    () => (Object.values(THEMES) as ThemePalette[]).filter((th) => th.supporterOnly),
     []
   );
-  const activeSupporterTheme = supporterThemes.find((t) => t.id === prefs.theme) ?? null;
+  const activeSupporterTheme = supporterThemes.find((th) => th.id === prefs.theme) ?? null;
 
   const startupPreset = useMemo(
     () => allPresets.find((p) => p.id === prefs.startupPresetId) ?? allPresets[0],
@@ -265,12 +271,12 @@ export function SettingsScreen() {
       const supported = await Linking.canOpenURL(SUPPORT_URL);
       if (supported) {
         await Linking.openURL(SUPPORT_URL);
-        showToast('Paste your Ko-fi Supporter Code below to unlock.');
+        showToast(t('settings.toastKofi'));
       } else {
-        showToast('Could not open support link.');
+        showToast(t('settings.toastLinkError'));
       }
     } catch {
-      showToast('Could not open support link.');
+      showToast(t('settings.toastLinkError'));
     }
   };
 
@@ -278,7 +284,7 @@ export function SettingsScreen() {
     const matchedTier = validateSupporterCode(codeDraft);
     if (!matchedTier) {
       haptics.tick();
-      setCodeError('Invalid code. Check your Ko-fi thank-you message.');
+      setCodeError(t('settings.toastInvalidCode'));
       return;
     }
 
@@ -286,15 +292,14 @@ export function SettingsScreen() {
     setCodeError(null);
     setCodeDraft('');
     await updatePrefs({ supporterTier: matchedTier });
-    showToast('Supporter unlocked! Themes, ASMR Pack & Pro AODs are active.');
+    showToast(t('settings.toastUnlocked'));
   };
 
   const handleShareApp = async () => {
     haptics.light();
     try {
       await Share.share({
-        message:
-          'Check out Nebula — an offline ambient soundscape mixer and focus timer with zero ads or tracking.',
+        message: t('settings.shareMessage'),
       });
     } catch {}
   };
@@ -320,11 +325,11 @@ export function SettingsScreen() {
       );
       if (res === PermissionsAndroid.RESULTS.GRANTED) {
         setNotifGranted(true);
-        showToast('Notifications enabled.');
+        showToast(t('settings.toastNotifEnabled'));
       } else if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
         Linking.openSettings().catch(() => {});
       } else {
-        showToast('Notification permission denied.');
+        showToast(t('settings.toastNotifDenied'));
       }
     } catch {
       setNotifGranted(false);
@@ -339,7 +344,7 @@ export function SettingsScreen() {
         hasOnboarded: true,
         supporterTier: prefs.supporterTier,
       });
-      showToast('Preferences restored.');
+      showToast(t('settings.toastPrefsRestored'));
     };
 
     if (Platform.OS === 'web') {
@@ -347,21 +352,17 @@ export function SettingsScreen() {
       return;
     }
 
-    Alert.alert(
-      'Reset Preferences?',
-      'Restores theme, AOD, audio, and timer defaults. Custom scenes and supporter status stay intact.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Reset', style: 'destructive', onPress: run },
-      ]
-    );
+    Alert.alert(t('settings.alertResetPrefsTitle'), t('settings.alertResetPrefsBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('insights.resetConfirm'), style: 'destructive', onPress: run },
+    ]);
   };
 
   const confirmResetInsights = () => {
     const run = async () => {
       haptics.medium();
       await resetInsights();
-      showToast('Insights cleared.');
+      showToast(t('settings.toastInsightsCleared'));
     };
 
     if (Platform.OS === 'web') {
@@ -369,14 +370,10 @@ export function SettingsScreen() {
       return;
     }
 
-    Alert.alert(
-      'Clear Insights?',
-      'Permanently clears your streak, listening history, and sleep ratings.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear', style: 'destructive', onPress: run },
-      ]
-    );
+    Alert.alert(t('settings.alertClearInsightsTitle'), t('settings.alertClearInsightsBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('settings.clearConfirm'), style: 'destructive', onPress: run },
+    ]);
   };
 
   const handleExport = () => {
@@ -384,7 +381,7 @@ export function SettingsScreen() {
     const json = exportPresetsJson();
     setBackupText(json);
     setBackupStatus({
-      text: `Exported ${customPresets.length} custom scene(s).`,
+      text: t('settings.toastExported', { count: customPresets.length }),
       ok: true,
     });
   };
@@ -440,14 +437,14 @@ export function SettingsScreen() {
         {/* Header */}
         <View style={styles.headerRow}>
           <AppText variant="h1" color="#ffffff">
-            Settings
+            {t('tabs.settings')}
           </AppText>
 
           {isSupporter && (
             <View style={styles.supporterBadge}>
               <Crown size={13} color="#FACC15" />
               <AppText variant="caption" weight="bold" color="#FACC15">
-                Supporter
+                {t('scenes.supporter')}
               </AppText>
             </View>
           )}
@@ -473,35 +470,35 @@ export function SettingsScreen() {
         {/* SECTION 1: APPEARANCE */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            APPEARANCE
+            {t('settings.appearance')}
           </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             {/* Standard Themes */}
             <View style={styles.fieldGroup}>
               <AppText variant="caption" weight="semiBold" color="#d4d4d8">
-                Theme
+                {t('settings.theme')}
               </AppText>
               <View style={styles.themeGrid}>
-                {standardThemes.map((t) => {
-                  const selected = t.id === prefs.theme;
+                {standardThemes.map((th) => {
+                  const selected = th.id === prefs.theme;
                   return (
                     <Pressable
-                      key={t.id}
+                      key={th.id}
                       onPress={() => {
                         haptics.tick();
-                        updatePrefs({ theme: t.id });
+                        updatePrefs({ theme: th.id });
                       }}
                       style={({ pressed }) => [
                         styles.themePill,
                         {
-                          backgroundColor: t.bg,
-                          borderColor: selected ? t.accent : 'rgba(255,255,255,0.08)',
+                          backgroundColor: th.bg,
+                          borderColor: selected ? th.accent : 'rgba(255,255,255,0.08)',
                         },
                         pressed && { transform: [{ scale: 0.97 }] },
                       ]}
                     >
-                      <View style={[styles.themeDot, { backgroundColor: t.accent }]} />
+                      <View style={[styles.themeDot, { backgroundColor: th.accent }]} />
                       <AppText
                         variant="caption"
                         weight="bold"
@@ -509,9 +506,9 @@ export function SettingsScreen() {
                         style={{ flex: 1 }}
                         numberOfLines={1}
                       >
-                        {t.label}
+                        {th.label}
                       </AppText>
-                      {selected && <Check size={13} color={t.accent} strokeWidth={2.8} />}
+                      {selected && <Check size={13} color={th.accent} strokeWidth={2.8} />}
                     </Pressable>
                   );
                 })}
@@ -557,14 +554,14 @@ export function SettingsScreen() {
                   </View>
                   <View style={{ flex: 1, gap: 2 }}>
                     <AppText variant="body" weight="bold" color="#ffffff">
-                      Supporter Themes ({supporterThemes.length})
+                      {t('settings.supporterThemes', { count: supporterThemes.length })}
                     </AppText>
                     <AppText variant="caption" color="#a1a1aa" numberOfLines={1}>
                       {activeSupporterTheme
                         ? activeSupporterTheme.label
                         : isSupporter
-                          ? 'All unlocked'
-                          : 'Preview palettes'}
+                          ? t('settings.allUnlocked')
+                          : t('settings.previewPalettes')}
                     </AppText>
                   </View>
                 </View>
@@ -583,16 +580,42 @@ export function SettingsScreen() {
               </Pressable>
             </View>
 
+            <View style={styles.divider} />
+
+            {/* Language Picker Row */}
+            <Pressable
+              onPress={() => {
+                haptics.tick();
+                setLanguageModalOpen(true);
+              }}
+              style={styles.navRow}
+            >
+              <View style={[styles.iconBox, { backgroundColor: `${dominantAccent}1A` }]}>
+                <Globe size={15} color={dominantAccent} />
+              </View>
+              <View style={styles.rowText}>
+                <AppText variant="body" weight="bold" color="#f4f4f5">
+                  {t('settings.language')}
+                </AppText>
+                <AppText variant="caption" color="#a1a1aa">
+                  {languagePref === 'system'
+                    ? `${t('settings.languageSystem')} · ${currentLanguageLabel}`
+                    : currentLanguageLabel}
+                </AppText>
+              </View>
+              <ChevronRight size={16} color="#71717a" />
+            </Pressable>
+
             {Platform.OS !== 'web' && (
               <>
                 <View style={styles.divider} />
                 <View style={styles.rowItem}>
                   <View style={styles.rowText}>
                     <AppText variant="body" weight="bold" color="#f4f4f5">
-                      Auto-launch Zen Mode
+                      {t('settings.autoZen')}
                     </AppText>
                     <AppText variant="caption" color="#a1a1aa">
-                      Open AOD automatically when plugged in
+                      {t('settings.autoZenSub')}
                     </AppText>
                   </View>
                   <StudioToggle
@@ -612,17 +635,17 @@ export function SettingsScreen() {
         {/* SECTION 2: AUDIO */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            AUDIO
+            {t('settings.audio')}
           </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <View style={styles.rowItem}>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Mix with other apps
+                  {t('settings.mixWithOthers')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  Play underneath music & videos
+                  {t('settings.mixWithOthersSub')}
                 </AppText>
               </View>
               <StudioToggle
@@ -640,10 +663,10 @@ export function SettingsScreen() {
             <View style={styles.rowItem}>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Tactile Haptics
+                  {t('settings.haptics')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  Subtle vibration detents on faders & taps
+                  {t('settings.hapticsSub')}
                 </AppText>
               </View>
               <StudioToggle
@@ -664,7 +687,7 @@ export function SettingsScreen() {
                 <View style={styles.inlineLabel}>
                   <Volume2 size={13} color="#a1a1aa" />
                   <AppText variant="body" weight="bold" color="#f4f4f5">
-                    Master Volume
+                    {t('settings.masterVolume')}
                   </AppText>
                 </View>
                 <AppText variant="numeric" color={dominantAccent}>
@@ -716,7 +739,7 @@ export function SettingsScreen() {
               </View>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Startup Scene
+                  {t('settings.startupScene')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
                   {startupPreset?.name ?? 'Nebula Drift'}
@@ -734,10 +757,10 @@ export function SettingsScreen() {
                   </View>
                   <View style={styles.rowText}>
                     <AppText variant="body" weight="bold" color="#f4f4f5">
-                      Notifications
+                      {t('settings.notifications')}
                     </AppText>
                     <AppText variant="caption" color="#a1a1aa">
-                      Lock-screen playback controls
+                      {t('settings.notificationsSub')}
                     </AppText>
                   </View>
                   <Pressable
@@ -760,7 +783,7 @@ export function SettingsScreen() {
                       weight="bold"
                       color={notifGranted ? '#34d399' : theme.accent}
                     >
-                      {notifGranted ? 'Allowed' : 'Allow'}
+                      {notifGranted ? t('settings.allowed') : t('settings.allow')}
                     </AppText>
                   </Pressable>
                 </View>
@@ -772,13 +795,13 @@ export function SettingsScreen() {
         {/* SECTION 3: TIMERS */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            TIMERS
+            {t('settings.timers')}
           </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
             <View style={styles.fieldGroup}>
               <AppText variant="body" weight="bold" color="#f4f4f5">
-                Focus Cadence
+                {t('focus.focusCadence')}
               </AppText>
               <View style={styles.segmentedRow}>
                 {POMO_PRESETS.map((preset) => {
@@ -815,7 +838,7 @@ export function SettingsScreen() {
 
             <View style={styles.fieldGroup}>
               <AppText variant="body" weight="bold" color="#f4f4f5">
-                Break Audio
+                {t('focus.breakAudio')}
               </AppText>
               <View style={styles.segmentedRow}>
                 {BREAK_OPTIONS.map((opt) => {
@@ -840,7 +863,7 @@ export function SettingsScreen() {
                         weight="bold"
                         color={selected ? '#ffffff' : '#a1a1aa'}
                       >
-                        {opt.label}
+                        {t(opt.labelKey)}
                       </AppText>
                     </Pressable>
                   );
@@ -854,7 +877,7 @@ export function SettingsScreen() {
               <View style={styles.inlineLabel}>
                 <Moon size={13} color="#a78bfa" />
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Sleep Fade-Out
+                  {t('settings.sleepFadeOut')}
                 </AppText>
               </View>
               <View style={styles.segmentedRow}>
@@ -893,7 +916,7 @@ export function SettingsScreen() {
         {/* SECTION 4: SUPPORT */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            SUPPORT
+            {t('settings.support')}
           </AppText>
 
           <View
@@ -924,12 +947,20 @@ export function SettingsScreen() {
               </View>
               <View style={{ flex: 1, gap: 3 }}>
                 <AppText variant="h3" color="#ffffff">
-                  {isSupporter ? 'Supporter Unlocked' : 'Support Nebula'}
+                  {isSupporter ? t('settings.supporterUnlocked') : t('settings.supportNebula')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa" style={{ lineHeight: 17 }}>
                   {isSupporter
-                    ? `${supporterThemes.length} themes, ${asmrCount} ASMR tracks & ${proAodCount} Pro AODs unlocked.`
-                    : `Tip on Ko-fi to unlock ${supporterThemes.length} themes, ${asmrCount} ASMR tracks & ${proAodCount} Pro AODs.`}
+                    ? t('settings.supporterUnlockedSub', {
+                        themes: supporterThemes.length,
+                        asmr: asmrCount,
+                        aods: proAodCount,
+                      })
+                    : t('settings.supportNebulaSub', {
+                        themes: supporterThemes.length,
+                        asmr: asmrCount,
+                        aods: proAodCount,
+                      })}
                 </AppText>
               </View>
             </View>
@@ -975,7 +1006,7 @@ export function SettingsScreen() {
                       style={{ fontSize: 10 }}
                       numberOfLines={1}
                     >
-                      {tier.sub}
+                      {t(tier.subKey)}
                     </AppText>
                   </Pressable>
                 );
@@ -993,8 +1024,8 @@ export function SettingsScreen() {
               <Coffee size={16} color="#0D0D0F" strokeWidth={2.4} />
               <AppText variant="body" weight="extraBold" color="#0D0D0F">
                 {isSupporter
-                  ? `Leave ${activeTierObj.price} Tip`
-                  : `Support on Ko-fi · ${activeTierObj.price}`}
+                  ? t('settings.leaveTip', { price: activeTierObj.price })
+                  : t('settings.supportKofi', { price: activeTierObj.price })}
               </AppText>
               <ExternalLink size={14} color="#0D0D0F" strokeWidth={2.4} />
             </Pressable>
@@ -1006,7 +1037,7 @@ export function SettingsScreen() {
                   <View style={styles.inlineLabel}>
                     <KeyRound size={13} color={theme.accent} />
                     <AppText variant="caption" weight="semiBold" color="#d4d4d8">
-                      Supporter Code
+                      {t('settings.supporterCode')}
                     </AppText>
                   </View>
                   <View style={styles.inputRow}>
@@ -1016,7 +1047,7 @@ export function SettingsScreen() {
                         setCodeDraft(txt);
                         if (codeError) setCodeError(null);
                       }}
-                      placeholder="Enter Ko-fi code"
+                      placeholder={t('settings.enterKofiCode')}
                       placeholderTextColor="#52525b"
                       autoCapitalize="characters"
                       autoCorrect={false}
@@ -1041,7 +1072,7 @@ export function SettingsScreen() {
                         weight="extraBold"
                         color={codeDraft.trim() ? '#0D0D0F' : '#71717a'}
                       >
-                        Unlock
+                        {t('mixer.unlock')}
                       </AppText>
                     </Pressable>
                   </View>
@@ -1061,7 +1092,7 @@ export function SettingsScreen() {
                 <Share2 size={15} color="#fb7185" />
               </View>
               <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
-                Share Nebula
+                {t('settings.shareNebula')}
               </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
@@ -1071,7 +1102,7 @@ export function SettingsScreen() {
         {/* SECTION 5: DATA */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            DATA
+            {t('settings.data')}
           </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
@@ -1088,10 +1119,12 @@ export function SettingsScreen() {
               </View>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Backup & Restore
+                  {t('settings.backupRestore')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  {customPresets.length} custom scene{customPresets.length === 1 ? '' : 's'}
+                  {customPresets.length === 1
+                    ? t('settings.customSceneOne')
+                    : t('settings.customScenesCount', { count: customPresets.length })}
                 </AppText>
               </View>
               <ChevronRight size={16} color="#71717a" />
@@ -1105,10 +1138,13 @@ export function SettingsScreen() {
               </View>
               <View style={styles.rowText}>
                 <AppText variant="body" weight="bold" color="#f4f4f5">
-                  Clear Insights
+                  {t('settings.clearInsights')}
                 </AppText>
                 <AppText variant="caption" color="#a1a1aa">
-                  {insights.currentStreak}d streak · {insights.totalHoursListened}h
+                  {t('settings.streakSummary', {
+                    days: insights.currentStreak,
+                    hours: insights.totalHoursListened,
+                  })}
                 </AppText>
               </View>
               <ChevronRight size={16} color="#71717a" />
@@ -1121,7 +1157,7 @@ export function SettingsScreen() {
                 <RotateCcw size={15} color="#d4d4d8" />
               </View>
               <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
-                Reset Preferences
+                {t('settings.resetPrefs')}
               </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
@@ -1131,7 +1167,7 @@ export function SettingsScreen() {
         {/* SECTION 6: ABOUT */}
         <View style={styles.sectionWrap}>
           <AppText variant="eyebrow" color="#71717a" style={styles.sectionLabel}>
-            ABOUT
+            {t('settings.about')}
           </AppText>
 
           <View style={[styles.bentoCard, { backgroundColor: theme.card }]}>
@@ -1146,7 +1182,7 @@ export function SettingsScreen() {
                 <FileText size={15} color="#34d399" />
               </View>
               <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
-                Privacy Policy
+                {t('settings.privacyPolicy')}
               </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
@@ -1164,7 +1200,7 @@ export function SettingsScreen() {
                 <FileText size={15} color="#34d399" />
               </View>
               <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
-                Terms & Conditions
+                {t('settings.terms')}
               </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
@@ -1182,7 +1218,7 @@ export function SettingsScreen() {
                 <Sparkles size={15} color={theme.accent} />
               </View>
               <AppText variant="body" weight="bold" color="#f4f4f5" style={{ flex: 1 }}>
-                Replay Onboarding
+                {t('settings.replayOnboarding')}
               </AppText>
               <ChevronRight size={16} color="#71717a" />
             </Pressable>
@@ -1190,9 +1226,15 @@ export function SettingsScreen() {
         </View>
 
         <AppText variant="caption" color="#52525b" style={styles.footerVersion}>
-          Nebula v1.0.0
+          Nebula v1.1.0
         </AppText>
       </ScrollView>
+
+      {/* Language Picker Modal */}
+      <LanguagePickerModal
+        visible={languageModalOpen}
+        onClose={() => setLanguageModalOpen(false)}
+      />
 
       {/* Supporter Theme Gallery Modal */}
       <Modal
@@ -1207,7 +1249,7 @@ export function SettingsScreen() {
               <View style={styles.inlineLabel}>
                 <Crown size={18} color="#FACC15" />
                 <AppText variant="h2" color="#ffffff">
-                  Supporter Themes
+                  {t('settings.supporterThemesTitle')}
                 </AppText>
               </View>
               <Pressable
@@ -1222,36 +1264,36 @@ export function SettingsScreen() {
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.galleryGrid}
             >
-              {supporterThemes.map((t) => {
-                const selected = t.id === prefs.theme;
+              {supporterThemes.map((th) => {
+                const selected = th.id === prefs.theme;
                 return (
                   <Pressable
-                    key={t.id}
+                    key={th.id}
                     onPress={() => {
                       if (!isSupporter) {
                         haptics.tick();
                         setThemeGalleryOpen(false);
-                        showToast('Redeem a Ko-fi Supporter Code below to unlock.');
+                        showToast(t('settings.toastRedeemTheme'));
                         return;
                       }
                       haptics.tick();
-                      updatePrefs({ theme: t.id });
+                      updatePrefs({ theme: th.id });
                     }}
                     style={({ pressed }) => [
                       styles.galleryCard,
                       {
-                        backgroundColor: t.bg,
-                        borderColor: selected ? t.accent : 'rgba(255,255,255,0.09)',
+                        backgroundColor: th.bg,
+                        borderColor: selected ? th.accent : 'rgba(255,255,255,0.09)',
                         opacity: isSupporter ? 1 : 0.85,
                       },
                       pressed && { transform: [{ scale: 0.97 }] },
                     ]}
                   >
-                    <View style={[styles.galleryMiniSurface, { backgroundColor: t.card }]}>
+                    <View style={[styles.galleryMiniSurface, { backgroundColor: th.card }]}>
                       <View
                         style={[
                           styles.galleryMiniBar,
-                          { backgroundColor: t.accent, width: '68%' },
+                          { backgroundColor: th.accent, width: '68%' },
                         ]}
                       />
                       <View
@@ -1262,7 +1304,7 @@ export function SettingsScreen() {
                       />
                     </View>
                     <View style={styles.galleryFooter}>
-                      <View style={[styles.themeDot, { backgroundColor: t.accent }]} />
+                      <View style={[styles.themeDot, { backgroundColor: th.accent }]} />
                       <AppText
                         variant="caption"
                         weight="bold"
@@ -1270,10 +1312,10 @@ export function SettingsScreen() {
                         style={{ flex: 1 }}
                         numberOfLines={1}
                       >
-                        {t.label}
+                        {th.label}
                       </AppText>
                       {selected ? (
-                        <Check size={13} color={t.accent} strokeWidth={2.8} />
+                        <Check size={13} color={th.accent} strokeWidth={2.8} />
                       ) : !isSupporter ? (
                         <Lock size={12} color="#71717a" />
                       ) : null}
@@ -1297,7 +1339,7 @@ export function SettingsScreen() {
           <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
               <AppText variant="h2" color="#ffffff">
-                Startup Scene
+                {t('settings.startupScene')}
               </AppText>
               <Pressable onPress={() => setSceneModalOpen(false)} style={styles.modalCloseBtn}>
                 <X size={18} color="#e4e4e7" />
@@ -1307,7 +1349,7 @@ export function SettingsScreen() {
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalList}>
               {allPresets.map((preset) => {
                 const selected = prefs.startupPresetId === preset.id;
-                const dots = TRACKS.filter((t) => (preset.mix[t.id] ?? 0) > 0.05).slice(0, 4);
+                const dots = TRACKS.filter((tr) => (preset.mix[tr.id] ?? 0) > 0.05).slice(0, 4);
                 return (
                   <Pressable
                     key={preset.id}
@@ -1357,7 +1399,7 @@ export function SettingsScreen() {
           <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
               <AppText variant="h2" color="#ffffff">
-                Scene Backup
+                {t('settings.sceneBackup')}
               </AppText>
               <Pressable onPress={() => setBackupModalOpen(false)} style={styles.modalCloseBtn}>
                 <X size={18} color="#e4e4e7" />
@@ -1368,7 +1410,7 @@ export function SettingsScreen() {
               <Pressable onPress={handleExport} style={styles.vaultActionBtn}>
                 <Download size={14} color="#f4f4f5" />
                 <AppText variant="caption" weight="bold" color="#f4f4f5">
-                  Export
+                  {t('settings.export')}
                 </AppText>
               </Pressable>
               <Pressable
@@ -1383,7 +1425,7 @@ export function SettingsScreen() {
               >
                 <Upload size={14} color={dominantAccent} />
                 <AppText variant="caption" weight="bold" color={dominantAccent}>
-                  Import
+                  {t('settings.import')}
                 </AppText>
               </Pressable>
               {Platform.OS === 'web' && backupText.length > 0 && (
@@ -1398,7 +1440,7 @@ export function SettingsScreen() {
                     weight="bold"
                     color={copiedJson ? '#34d399' : '#f4f4f5'}
                   >
-                    {copiedJson ? 'Copied' : 'Copy'}
+                    {copiedJson ? t('settings.copied') : t('settings.copy')}
                   </AppText>
                 </Pressable>
               )}
@@ -1407,7 +1449,7 @@ export function SettingsScreen() {
             <TextInput
               value={backupText}
               onChangeText={setBackupText}
-              placeholder="Exported JSON appears here, or paste JSON to import..."
+              placeholder={t('settings.jsonPlaceholder')}
               placeholderTextColor="#52525b"
               multiline
               textAlignVertical="top"
@@ -1452,7 +1494,7 @@ export function SettingsScreen() {
           <View style={[styles.modalSheet, { backgroundColor: theme.card }]}>
             <View style={styles.modalHeader}>
               <AppText variant="h2" color="#ffffff">
-                {legalModal === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
+                {legalModal === 'privacy' ? t('settings.privacyPolicy') : t('settings.terms')}
               </AppText>
               <Pressable onPress={() => setLegalModal(null)} style={styles.modalCloseBtn}>
                 <X size={18} color="#e4e4e7" />
